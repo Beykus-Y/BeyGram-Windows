@@ -65,7 +65,7 @@ jobs:
           if (-not $env:BEYGRAM_API_ID -or -not $env:BEYGRAM_API_HASH) {
             throw 'Repository secrets BEYGRAM_API_ID and BEYGRAM_API_HASH are required.'
           }
-          & .\beygram\build\build-windows.ps1 -Configuration '${{ inputs.configuration }}' -SkipDependencies
+          & .\beygram\build\build-windows.ps1 -Configuration '${{ inputs.configuration }}'
 
       - name: Upload portable build
         uses: actions/upload-artifact@v4
