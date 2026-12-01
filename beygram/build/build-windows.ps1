@@ -114,7 +114,7 @@ function Invoke-InVsEnvironment {
 
 if (-not $SkipDependencies) {
     Write-Host 'Preparing third-party dependencies (this takes a while)...'
-    Invoke-InVsEnvironment "cd /d `"$repo`" && python Telegram\build\prepare\prepare.py"
+    Invoke-InVsEnvironment "cd /d `"$repo`" && python Telegram\build\prepare\prepare.py silent"
 }
 
 if ($Fresh -and (Test-Path $out)) {
