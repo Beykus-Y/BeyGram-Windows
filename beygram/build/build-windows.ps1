@@ -185,3 +185,21 @@ if (Test-Path $portable) {
 }
 Compress-Archive -Path (Join-Path $dist '*') -DestinationPath $portable
 Write-Host "Portable build: $portable"
+
+$iscc = (Get-Command iscc.exe -ErrorAction SilentlyContinue).Source
+if (-not $iscc) {
+    $candidate = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+    if (Test-Path $candidate) {
+        $iscc = $candidate
+    }
+}
+if ($iscc) {
+    $setupName = "beygram-x64-$version"
+    & $iscc "/dMyAppVersion=$version" "/dMyAppVersionZero=$version" "/dMyAppVersionFull=$version" "/dReleasePath=$dist" "/dMyBuildTarget=win64" "/dMyOutputBaseFilename=$setupName" (Join-Path $repo 'Telegram\build\setup.iss')
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Inno Setup failed.'
+    }
+    Write-Host "Installer: $(Join-Path $dist "$setupName.exe")"
+} else {
+    Write-Host 'Inno Setup was not found; skipping the installer.'
+}
