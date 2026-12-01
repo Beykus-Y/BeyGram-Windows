@@ -76,12 +76,21 @@ if (-not $cmake) {
 
 function Invoke-InVsEnvironment {
     param([string]$Command)
-    $line = "call `"$vcvars`" -vcvars_ver=14.44 >nul 2>&1 || call `"$vcvars`" >nul 2>&1 || exit /b 1"
-    $full = "$line && $Command"
+    $script = Join-Path ([System.IO.Path]::GetTempPath()) ("beygram-build-" + [guid]::NewGuid().ToString('N') + ".cmd")
+    $lines = @(
+        '@echo off',
+        "call `"$vcvars`" -vcvars_ver=14.44 >nul 2>&1",
+        "if errorlevel 1 call `"$vcvars`" >nul",
+        $Command,
+        'exit /b %errorlevel%'
+    )
+    Set-Content -Path $script -Value $lines -Encoding ASCII
     Write-Host "> $Command"
-    & cmd.exe /d /c $full
-    if ($LASTEXITCODE -ne 0) {
-        throw "Command failed with exit code ${LASTEXITCODE}: $Command"
+    & cmd.exe /d /c $script
+    $code = $LASTEXITCODE
+    Remove-Item $script -Force
+    if ($code -ne 0) {
+        throw "Command failed with exit code ${code}: $Command"
     }
 }
 
@@ -139,10 +148,12 @@ if (Test-Path $modules) {
 }
 
 $windeployqt = Join-Path $qtDir 'bin\windeployqt.exe'
-if (Test-Path $windeployqt) {
-    & $windeployqt --release --no-translations --compiler-runtime --dir $dist (Join-Path $dist 'BeyGram.exe')
+$qtShared = Join-Path $qtDir 'bin\Qt6Core.dll'
+if ((Test-Path $windeployqt) -and (Test-Path $qtShared)) {
+    $deployConfig = if ($Configuration -eq 'Debug') { '--debug' } else { '--release' }
+    & $windeployqt $deployConfig --no-translations --compiler-runtime --dir $dist (Join-Path $dist 'BeyGram.exe')
 } else {
-    Write-Warning "windeployqt.exe was not found at $windeployqt"
+    Write-Host 'Qt is linked statically; no runtime deployment needed.'
 }
 
 $updater = Join-Path $out "$Configuration\Updater.exe"
