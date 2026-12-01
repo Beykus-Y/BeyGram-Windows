@@ -63,6 +63,12 @@ if (-not $ninja) {
         $ninja = $candidate
     }
 }
+if (-not $ninja) {
+    $candidate = & python -c "import ninja, os; print(os.path.join(ninja.BIN_DIR, 'ninja.exe'))" 2>$null
+    if ($candidate -and (Test-Path $candidate)) {
+        $ninja = $candidate
+    }
+}
 
 $qtDir = Join-Path $buildPath "Libraries\win64\Qt-$qtVersion"
 if (-not (Test-Path (Join-Path $qtDir 'lib\cmake\Qt6'))) {
@@ -71,7 +77,19 @@ if (-not (Test-Path (Join-Path $qtDir 'lib\cmake\Qt6'))) {
 
 $cmake = (Get-Command cmake.exe -ErrorAction SilentlyContinue).Source
 if (-not $cmake) {
-    throw 'cmake.exe was not found in PATH.'
+    $candidate = Join-Path $vsPath 'Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe'
+    if (Test-Path $candidate) {
+        $cmake = $candidate
+    }
+}
+if (-not $cmake) {
+    $candidate = & python -c "import cmake, os; print(os.path.join(cmake.CMAKE_BIN_DIR, 'cmake.exe'))" 2>$null
+    if ($candidate -and (Test-Path $candidate)) {
+        $cmake = $candidate
+    }
+}
+if (-not $cmake) {
+    throw 'cmake.exe was not found in PATH, Visual Studio or the cmake pip package.'
 }
 
 function Invoke-InVsEnvironment {
