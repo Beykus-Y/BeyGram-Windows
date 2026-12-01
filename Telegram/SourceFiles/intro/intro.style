@@ -15,7 +15,7 @@ introCoverMaxWidth: 880px;
 introCoverIconsMinSkip: 120px;
 introCoverLeft: icon {{ "intro_left", introCoverIconsFg }};
 introCoverRight: icon {{ "intro_right", introCoverIconsFg }};
-introCoverIcon: icon {{ "intro_beygram_logo" }};
+introCoverIcon: icon {{ "intro_beygram_logo", introCoverPlaneTop }};
 introCoverIconLeft: 0px;
 introCoverIconTop: 28px;
 
