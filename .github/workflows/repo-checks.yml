@@ -1,0 +1,75 @@
+name: Repository checks
+
+# Infrastructure-only checks for BeyGram Desktop.
+#
+# The official Telegram Desktop workflows (Windows/macOS/Linux builds, canary,
+# signing, notarization, WinGet publishing, translations updates and the
+# Telegram bot API image) were intentionally removed from this fork: they use
+# Telegram's private infrastructure and secrets and must never run here.
+#
+# This workflow is read-only: it does not sign, package or publish anything.
+
+on:
+  push:
+    branches:
+      - main
+      - DEV
+  pull_request:
+    branches:
+      - main
+      - DEV
+  workflow_dispatch:
+
+concurrency:
+  group: repo-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Repository checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: false
+
+      - name: Verify license and legal notices
+        run: |
+          set -euo pipefail
+          test -s LICENSE
+          test -s LEGAL
+          grep -qi "GNU GENERAL PUBLIC LICENSE" LICENSE
+
+      - name: Verify submodule gitlinks match .gitmodules
+        run: |
+          set -euo pipefail
+          status=0
+          while read -r mode sha stage path; do
+            if [ "$mode" != "160000" ]; then
+              continue
+            fi
+            if ! grep -Eq "^[[:space:]]*path = ${path//./\\.}$" .gitmodules; then
+              echo "::error::submodule path '$path' is missing from .gitmodules"
+              status=1
+            fi
+          done < <(git ls-files --stage)
+          exit "$status"
+
+      - name: Verify no Telegram release infrastructure remains in workflows
+        run: |
+          set -euo pipefail
+          if grep -RInE 'secrets\.(MACOS_|NOTARY_|CANARY_|AZURE_|WINGET_|SM_)|azure/login|notarytool|signtool|telegramdesktop/tdesktop/actions' .github/workflows; then
+            echo "::error::a workflow references Telegram release infrastructure"
+            exit 1
+          fi
+          echo "No Telegram release infrastructure referenced."
+
+      - name: Report base version
+        run: |
+          cat Telegram/build/version
