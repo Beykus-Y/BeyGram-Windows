@@ -179,3 +179,12 @@ licensed the same way.
 BG Mix, BG Beat, BG Rhythm, BG Wave, BG Canvas, BG Lyrics, Yandex Music,
 Liquid Glass, a global interface redesign and a BeyGram updater are not
 implemented here. `BEYGRAM.md` is the place to describe them when they land.
+## Known gaps
+
+* Cloud language packs still carry official "Telegram Desktop" self-references
+  for languages other than English (the built-in base language). A BeyGram
+  language overlay is a separate follow-up.
+* Linux and macOS identifiers (desktop file id, bundle id, icons) are renamed
+  consistently with the sources, but only Windows x64 is built and verified in
+  this stage.
+* The updater is disabled, not replaced. A BeyGram updater is a separate task.
