@@ -1,0 +1,158 @@
+# Builds BeyGram Desktop for Windows x64.
+#
+# The repository is expected at <BuildPath>\tdesktop with the upstream
+# dependency layout:
+#
+#   <BuildPath>\tdesktop      this repository
+#   <BuildPath>\Libraries     prepared libraries (Libraries\win64\Qt-6.12.0)
+#   <BuildPath>\ThirdParty    prepared build tools
+#
+# Telegram API credentials are supplied with -ApiId / -ApiHash, through the
+# BEYGRAM_API_ID / BEYGRAM_API_HASH environment variables, or with
+# -UseTestCredentials for a local build on the documented test credentials.
+
+[CmdletBinding()]
+param(
+    [ValidateSet('Debug', 'Release', 'RelWithDebInfo', 'MinSizeRel')]
+    [string]$Configuration = 'Release',
+
+    [string]$ApiId = $env:BEYGRAM_API_ID,
+    [string]$ApiHash = $env:BEYGRAM_API_HASH,
+    [switch]$UseTestCredentials,
+
+    [switch]$SkipDependencies,
+    [switch]$SkipPackage,
+    [switch]$Fresh
+)
+
+$ErrorActionPreference = 'Stop'
+
+$repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$buildPath = Split-Path -Parent $repo
+$out = Join-Path $repo 'out'
+$versionFile = Join-Path $repo 'Telegram\build\version'
+$version = (Select-String -Path $versionFile -Pattern '^BeyGramVersion\s+(.+)$').Matches[0].Groups[1].Value.Trim()
+$qtVersion = '6.12.0'
+$env:QT = $qtVersion
+
+if ($UseTestCredentials) {
+    $ApiId = '17349'
+    $ApiHash = '344583e45741c457fe1862106095a5eb'
+}
+if (-not $ApiId -or -not $ApiHash) {
+    throw 'Telegram API credentials are missing. Pass -ApiId/-ApiHash, set BEYGRAM_API_ID/BEYGRAM_API_HASH, or use -UseTestCredentials for a local test build.'
+}
+
+$vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+if (-not (Test-Path $vswhere)) {
+    throw "vswhere.exe was not found; Visual Studio is required."
+}
+$vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+if (-not $vsPath) {
+    throw 'Visual Studio with the C++ x64 toolset was not found.'
+}
+$vcvars = Join-Path $vsPath 'VC\Auxiliary\Build\vcvars64.bat'
+if (-not (Test-Path $vcvars)) {
+    throw "vcvars64.bat was not found in $vsPath"
+}
+
+$ninja = (Get-Command ninja.exe -ErrorAction SilentlyContinue).Source
+if (-not $ninja) {
+    $candidate = Join-Path $vsPath 'Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja\ninja.exe'
+    if (Test-Path $candidate) {
+        $ninja = $candidate
+    }
+}
+
+$qtDir = Join-Path $buildPath "Libraries\win64\Qt-$qtVersion"
+if (-not (Test-Path (Join-Path $qtDir 'lib\cmake\Qt6'))) {
+    throw "Qt $qtVersion was not found at $qtDir. Run Telegram\build\prepare\win.bat first."
+}
+
+$cmake = (Get-Command cmake.exe -ErrorAction SilentlyContinue).Source
+if (-not $cmake) {
+    throw 'cmake.exe was not found in PATH.'
+}
+
+function Invoke-InVsEnvironment {
+    param([string]$Command)
+    $line = "call `"$vcvars`" -vcvars_ver=14.44 >nul 2>&1 || call `"$vcvars`" >nul 2>&1 || exit /b 1"
+    $full = "$line && $Command"
+    Write-Host "> $Command"
+    & cmd.exe /d /c $full
+    if ($LASTEXITCODE -ne 0) {
+        throw "Command failed with exit code ${LASTEXITCODE}: $Command"
+    }
+}
+
+if (-not $SkipDependencies) {
+    Write-Host 'Preparing third-party dependencies (this takes a while)...'
+    Invoke-InVsEnvironment "cd /d `"$repo`" && python Telegram\build\prepare\prepare.py"
+}
+
+if ($Fresh -and (Test-Path $out)) {
+    Write-Host "Removing $out"
+    Remove-Item -Recurse -Force $out
+}
+
+$generator = if ($ninja) { "Ninja Multi-Config" } else { 'Visual Studio 17 2022' }
+$configure = @(
+    "-S `"$repo`"",
+    "-B `"$out`"",
+    "-G `"$generator`"",
+    "-DCMAKE_PREFIX_PATH=`"$qtDir`"",
+    "-DDESKTOP_APP_DISABLE_AUTOUPDATE=ON",
+    "-DTDESKTOP_API_ID=$ApiId",
+    "-DTDESKTOP_API_HASH=$ApiHash"
+)
+if ($ninja) {
+    $configure += "-DCMAKE_MAKE_PROGRAM=`"$ninja`""
+}
+$configureCommand = "`"$cmake`" " + ($configure -join ' ')
+Invoke-InVsEnvironment $configureCommand
+Invoke-InVsEnvironment "`"$cmake`" --build `"$out`" --config $Configuration --target Telegram --parallel"
+
+$exe = Join-Path $out "BeyGram.exe"
+$exeConfig = Join-Path $out "$Configuration\BeyGram.exe"
+if (Test-Path $exeConfig) {
+    $exe = $exeConfig
+}
+if (-not (Test-Path $exe)) {
+    throw "BeyGram.exe was not produced (looked for $exe and $exeConfig)."
+}
+Write-Host "Built: $exe"
+
+if ($SkipPackage) {
+    return
+}
+
+$dist = Join-Path $repo "dist\BeyGram-$version-win64"
+if (Test-Path $dist) {
+    Remove-Item -Recurse -Force $dist
+}
+New-Item -ItemType Directory -Force $dist | Out-Null
+Copy-Item $exe (Join-Path $dist 'BeyGram.exe')
+
+$modules = Join-Path $out "$Configuration\modules"
+if (Test-Path $modules) {
+    Copy-Item $modules (Join-Path $dist 'modules') -Recurse
+}
+
+$windeployqt = Join-Path $qtDir 'bin\windeployqt.exe'
+if (Test-Path $windeployqt) {
+    & $windeployqt --release --no-translations --compiler-runtime --dir $dist (Join-Path $dist 'BeyGram.exe')
+} else {
+    Write-Warning "windeployqt.exe was not found at $windeployqt"
+}
+
+$updater = Join-Path $out "$Configuration\Updater.exe"
+if (Test-Path $updater) {
+    Copy-Item $updater $dist
+}
+
+$portable = Join-Path $repo "dist\BeyGram-$version-win64-portable.zip"
+if (Test-Path $portable) {
+    Remove-Item -Force $portable
+}
+Compress-Archive -Path (Join-Path $dist '*') -DestinationPath $portable
+Write-Host "Portable build: $portable"

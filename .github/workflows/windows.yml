@@ -1,0 +1,87 @@
+name: Windows x64 build
+
+# Heavy BeyGram Desktop build. It is manual on purpose: it prepares the whole
+# upstream dependency stack and is not meant to run on every commit.
+#
+# API credentials are repository secrets and are passed straight to CMake;
+# they are never printed and the CMake cache is never uploaded.
+
+on:
+  workflow_dispatch:
+    inputs:
+      configuration:
+        description: Build configuration
+        type: choice
+        options: [Release, Debug]
+        default: Release
+
+concurrency:
+  group: windows-x64-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  QT_VERSION: '6.12.0'
+
+jobs:
+  build:
+    name: Windows x64
+    runs-on: windows-latest
+    timeout-minutes: 360
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 1
+
+      - name: Prepare directories
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force "$env:GITHUB_WORKSPACE\..\ThirdParty" | Out-Null
+          New-Item -ItemType Directory -Force "$env:GITHUB_WORKSPACE\..\Libraries\win64" | Out-Null
+
+      - name: Third-party cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/../ThirdParty
+          key: win64-thirdparty-${{ hashFiles('Telegram/build/prepare/prepare.py', 'Telegram/build/qt_version.py') }}
+
+      - name: Libraries cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/../Libraries/win64
+          key: win64-libs-qt${{ env.QT_VERSION }}-${{ hashFiles('Telegram/build/prepare/prepare.py', 'Telegram/build/qt_version.py', 'cmake/external/angle/qt.cmake') }}
+
+      - name: Build BeyGram Desktop
+        shell: pwsh
+        env:
+          BEYGRAM_API_ID: ${{ secrets.BEYGRAM_API_ID }}
+          BEYGRAM_API_HASH: ${{ secrets.BEYGRAM_API_HASH }}
+        run: |
+          if (-not $env:BEYGRAM_API_ID -or -not $env:BEYGRAM_API_HASH) {
+            throw 'Repository secrets BEYGRAM_API_ID and BEYGRAM_API_HASH are required.'
+          }
+          & .\beygram\build\build-windows.ps1 -Configuration '${{ inputs.configuration }}' -SkipDependencies
+
+      - name: Upload portable build
+        uses: actions/upload-artifact@v4
+        with:
+          name: BeyGram-win64-${{ inputs.configuration }}
+          path: dist/BeyGram-*-win64-portable.zip
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload build diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-build-log
+          path: |
+            out/CMakeFiles/CMakeOutput.log
+            out/CMakeFiles/CMakeError.log
+          if-no-files-found: ignore
+          retention-days: 7
