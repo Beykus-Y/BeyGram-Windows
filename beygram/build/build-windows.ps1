@@ -159,6 +159,8 @@ if (Test-Path $dist) {
 }
 New-Item -ItemType Directory -Force $dist | Out-Null
 Copy-Item $exe (Join-Path $dist 'BeyGram.exe')
+Copy-Item (Join-Path $repo 'LICENSE') $dist
+Copy-Item (Join-Path $repo 'LEGAL') $dist
 
 $modules = Join-Path $out "$Configuration\modules"
 if (Test-Path $modules) {
