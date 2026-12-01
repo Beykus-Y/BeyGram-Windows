@@ -61,10 +61,20 @@ jobs:
           done < <(git ls-files --stage)
           exit "$status"
 
+      - name: Verify only BeyGram workflows exist
+        run: |
+          set -euo pipefail
+          unexpected="$(find .github/workflows -type f ! -name 'repo-checks.yml')"
+          if [ -n "$unexpected" ]; then
+            echo "::error::unexpected workflow files: $unexpected"
+            exit 1
+          fi
+          echo "Only repo-checks.yml is present."
+
       - name: Verify no Telegram release infrastructure remains in workflows
         run: |
           set -euo pipefail
-          if grep -RInE 'secrets\.(MACOS_|NOTARY_|CANARY_|AZURE_|WINGET_|SM_)|azure/login|notarytool|signtool|telegramdesktop/tdesktop/actions' .github/workflows; then
+          if grep -RInE --exclude='repo-checks.yml' 'secrets\.(MACOS_|NOTARY_|CANARY_|AZURE_|WINGET_|SM_)|azure/login|notarytool|signtool|telegramdesktop/tdesktop/actions' .github/workflows; then
             echo "::error::a workflow references Telegram release infrastructure"
             exit 1
           fi
