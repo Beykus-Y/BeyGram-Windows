@@ -188,3 +188,16 @@ implemented here. `BEYGRAM.md` is the place to describe them when they land.
   consistently with the sources, but only Windows x64 is built and verified in
   this stage.
 * The updater is disabled, not replaced. A BeyGram updater is a separate task.
+### Non-English Visual Studio
+
+`ffmpeg`'s `configure` detects MSVC by an English compiler banner (`grep -q
+^Microsoft`). With a localized Visual Studio the banner starts with a
+translated word, the detection falls back to a GCC-like command line and the
+stage fails with "C compiler test failed". The build environment used here
+applies this to the ffmpeg checkout before its stage:
+
+```bash
+sed -i "s/^Microsoft/Microsoft/g" configure
+```
+
+An English Visual Studio language pack avoids the workaround.
