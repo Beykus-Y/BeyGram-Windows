@@ -14,7 +14,7 @@ import io
 import sys
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageFilter
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = Path(__file__).resolve().parent / "app_logo.png"
@@ -141,9 +141,18 @@ def main():
     save_png(fit(mark, 256, margin=0.04), ART / "logo_256.png")
     save_png(fit(mark, 256), ART / "logo_256_no_margin.png")
 
-    # Login cover: a single coloured brand mark in place of the plane layers.
+    # Login cover: the rounded application icon in place of the plane layers.
     for scale, suffix in ((1, ""), (2, "@2x"), (3, "@3x")):
-        save_png(fit(mark, 96 * scale, margin=0.02), ICONS / f"intro_beygram_logo{suffix}.png")
+        size = 96 * scale
+        icon = square.resize((size, size), Image.LANCZOS)
+        mask = Image.new("L", (size, size), 0)
+        ImageDraw.Draw(mask).rounded_rectangle(
+            [0, 0, size - 1, size - 1],
+            radius=int(round(size * 0.23)),
+            fill=255,
+        )
+        icon.putalpha(mask)
+        save_png(icon, ICONS / f"intro_beygram_logo{suffix}.png")
 
     # QR login centre: white mark on the accent circle.
     for scale, suffix in ((1, ""), (2, "@2x"), (3, "@3x")):
