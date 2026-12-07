@@ -113,6 +113,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "support/support_common.h"
 #include "support/support_helper.h"
 #include "ui/boxes/confirm_box.h"
+#include "ui/chat/beygram_chat_chrome.h"
 #include "ui/chat/choose_send_as.h"
 #include "ui/controls/compose_ai_button_factory.h"
 #include "ui/controls/emoji_button.h"
@@ -5878,9 +5879,13 @@ void ComposeControls::updateAttachBotsMenu() {
 }
 
 void ComposeControls::paintBackground(QPainter &p, QRect full, QRect clip) {
+	const auto background = _st.bg->c;
 	if (_backgroundRect) {
 		auto hq = PainterHighQualityEnabler(p);
-		p.setBrush(_st.bg);
+		p.setBrush(QBrush(Ui::BeyGram::ChromeGradient(
+			full,
+			false,
+			background)));
 		p.setPen(Qt::NoPen);
 		const auto r = _st.radius;
 		if (_commentsShown && !_commentsShown->isHidden()) {
@@ -5896,8 +5901,11 @@ void ComposeControls::paintBackground(QPainter &p, QRect full, QRect clip) {
 		}
 		p.drawRoundedRect(full, _st.radius, _st.radius);
 	} else {
-		p.fillRect(clip, _st.bg);
+		p.fillRect(
+			clip,
+			QBrush(Ui::BeyGram::ChromeGradient(full, false, background)));
 	}
+	Ui::BeyGram::PaintChromeAccent(p, full, false, background);
 }
 
 void ComposeControls::escape() {

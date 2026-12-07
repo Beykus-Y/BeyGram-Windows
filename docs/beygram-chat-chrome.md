@@ -1,0 +1,67 @@
+# BeyGram chat chrome
+
+This is the first BeyGram visual identity slice: the dialog header and the
+message composer. It changes only what those two surfaces paint behind their
+existing content. No control, hit target, keyboard shortcut, text style or
+layout constant moves.
+
+## Tokens
+
+| Token | Value |
+| --- | --- |
+| Accent, light surface | `#2A7F76` |
+| Accent, dark surface | `#56C0B5` |
+| Surface wash, light | 7% accent over the existing surface |
+| Surface wash, dark | 12% accent over the existing surface |
+| Accent line | 96 x 2 dp, centered, both ends rounded |
+| Accent inset | 4 dp from the inner edge of the surface |
+| Aura | 3 layers, 3 dp step, 9% light / 14% dark total opacity |
+
+The accent line sits at the bottom of the dialog header and at the top of the
+composer. The header wash is strongest at the header's bottom edge; the
+composer wash is strongest at its top edge, so the two surfaces frame the
+message list with the same quiet jade thread. Both surfaces use the same
+helper (`Ui::BeyGram` in `ui/chat/beygram_chat_chrome`) and the same style
+tokens (`beygramChromeAccent*` in `ui/chat/chat.style`).
+
+## Fitting the existing UI
+
+* The light or dark accent is chosen from the lightness of each surface's
+  existing background, so a theme change is picked up at paint time.
+* The wash keeps the original background alpha; wallpaper and rounded
+  composer modes keep their current shape.
+* Accent geometry is centered, shrinks on narrow windows, and uses style
+  pixels, so it scales with the interface scale and high DPI.
+* Text, icons and controls keep their existing colours and positions. The
+  accent is decorative and is not part of the accessibility tree.
+* On the default light and dark palettes, contrast of the accent against its
+  surface stays above 3:1 and text contrast stays above 12:1. The wash is
+  limited so the surface keeps its quiet, low-chroma character.
+
+## Verification status
+
+Only a static token, contrast and geometry check was run locally
+(`python3 tools/beygram/check_chat_chrome.py`). No Qt or Windows build was
+run, no application was launched, and no visual state was verified. The
+repository CI was not polled.
+
+## Future Windows verification
+
+1. Build a Debug tree from the PR head with the repository's normal Windows
+   prerequisites: run the build-reservation wait, then
+   `cmake --build out --config Debug --target Telegram`.
+2. Launch `out\Debug\Telegram.exe` with a test account and confirm the
+   transport profile and credentials are untouched.
+3. Check light theme, dark theme and one custom cloud theme.
+4. Check window widths around 380, 800 and 1440 logical pixels and interface
+   scales of 100%, 150% and 200%.
+5. Check normal chat, selected messages, in-chat search, reply, edit, forward,
+   voice recording, write restriction, and wallpaper on and off.
+6. Confirm the header and composer accent lines are centered and crisp at each
+   scale, the composer keeps its rounded shape, no button or field moved, tab
+   order and shortcuts are unchanged, and text and icon contrast still pass the
+   existing manual checks.
+7. Save light and dark captures at 100% and 200%; record logical size, device
+   pixel ratio and the exact commit under test.
+8. The C++ geometry assertions in `beygram_chat_chrome.cpp` run as part of the
+   Debug build; rerun the Python check after any token change.

@@ -22,6 +22,12 @@ Telegram Desktop copyright notices and license files are kept unchanged. Any
 BeyGram-specific code added later stays under the same license unless a file
 says otherwise.
 
+## Design
+
+The first BeyGram visual identity slice covers the dialog header and composer.
+Its tokens, constraints and future Windows check steps are in
+[docs/beygram-chat-chrome.md](docs/beygram-chat-chrome.md).
+
 ## Branches
 
 | Branch | Purpose |
