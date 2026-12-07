@@ -57,6 +57,7 @@ void PaintChromeAccent(
 	QPainter &p,
 	const QRect &area,
 	bool atBottom,
-	const QColor &background);
+	const QColor &background,
+	int radius = 0);
 
 } // namespace Ui::BeyGram

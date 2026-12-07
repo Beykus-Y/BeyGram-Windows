@@ -15,7 +15,7 @@ layout constant moves.
 | Surface wash, dark | 12% accent over the existing surface |
 | Accent line | 96 x 2 dp, centered, both ends rounded |
 | Accent inset | 4 dp from the inner edge of the surface |
-| Aura | 3 layers, 3 dp step, 9% light / 14% dark total opacity |
+| Aura | 3 layers, 3 dp step, 9% light / 14% dark total opacity, clipped to the surface |
 
 The accent line sits at the bottom of the dialog header and at the top of the
 composer. The header wash is strongest at the header's bottom edge; the
@@ -35,6 +35,10 @@ tokens (`beygramChromeAccent*` in `ui/chat/chat.style`).
   composer modes keep their current shape.
 * Accent geometry is centered, shrinks on narrow windows, and uses style
   pixels, so it scales with the interface scale and high DPI.
+* The aura reaches 9 dp past a line inset 4 dp, so it is clipped to the
+  surface: the header rectangle, or the composer's rounded rectangle at the
+  radius the composer paints. Pen, brush, clip and transform are saved before
+  the accent and restored afterwards, leaving the rest of the painter intact.
 * Text, icons and controls keep their existing colours and positions. The
   accent is decorative and is not part of the accessibility tree.
 * On the default light and dark palettes, contrast of the accent against its
@@ -43,10 +47,12 @@ tokens (`beygramChromeAccent*` in `ui/chat/chat.style`).
 
 ## Verification status
 
-Only a static token, contrast and geometry check was run locally
-(`python3 tools/beygram/check_chat_chrome.py`). No Qt or Windows build was
-run, no application was launched, and no visual state was verified. The
-repository CI was not polled.
+Only a static token, contrast, painter-state, clip and geometry check was run
+locally (`python3 tools/beygram/check_chat_chrome.py`). It verifies that the
+aura is clipped to the rounded surface and that the painter state is saved
+before the clip and restored afterwards. No Qt or Windows build was run, no
+application was launched, and no visual state was verified. The repository CI
+was not polled.
 
 ## Future Windows verification
 
@@ -61,10 +67,11 @@ repository CI was not polled.
 5. Check normal chat, selected messages, in-chat search, reply, edit, forward,
    voice recording, write restriction, and wallpaper on and off.
 6. Confirm the header and composer accent lines are centered and crisp at each
-   scale, the composer keeps its rounded shape, no button or field moved, tab
-   order and shortcuts are unchanged, and text and icon contrast still pass the
-   existing manual checks.
+   scale, the aura stays inside the header and the rounded composer, the
+   composer keeps its rounded shape, no button or field moved, tab order and
+   shortcuts are unchanged, and text and icon contrast still pass the existing
+   manual checks.
 7. Save light and dark captures at 100% and 200%; record logical size, device
    pixel ratio and the exact commit under test.
 8. The C++ geometry assertions in `beygram_chat_chrome.cpp` run as part of the
-   Debug build; rerun the Python check after any token change.
+   Debug build; rerun the Python check after any token or helper change.

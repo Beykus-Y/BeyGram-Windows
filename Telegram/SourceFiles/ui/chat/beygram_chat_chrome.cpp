@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_chat.h"
 
 #include <QtGui/QPainter>
+#include <QtGui/QPainterPath>
 
 namespace Ui::BeyGram {
 namespace {
@@ -93,7 +94,8 @@ void PaintChromeAccent(
 		QPainter &p,
 		const QRect &area,
 		bool atBottom,
-		const QColor &background) {
+		const QColor &background,
+		int radius) {
 	const auto geometry = ComputeAccentGeometry(
 		area.x(),
 		area.y(),
@@ -112,32 +114,39 @@ void PaintChromeAccent(
 	const auto opacity = IsDark(background)
 		? st::beygramChromeAccentAuraOpacityDark
 		: st::beygramChromeAccentAuraOpacityLight;
-	const auto hq = PainterHighQualityEnabler(p);
+	auto surface = QPainterPath();
+	surface.addRoundedRect(QRectF(area), radius, radius);
+	p.save();
+	{
+		p.setClipPath(surface, Qt::IntersectClip);
+		const auto hq = PainterHighQualityEnabler(p);
 
-	auto aura = accent;
-	aura.setAlphaF(opacity / std::max(layers, 1));
-	p.setPen(Qt::NoPen);
-	for (auto i = layers; i > 0; --i) {
-		const auto grow = step * i;
-		p.setBrush(aura);
+		auto aura = accent;
+		aura.setAlphaF(opacity / std::max(layers, 1));
+		p.setPen(Qt::NoPen);
+		for (auto i = layers; i > 0; --i) {
+			const auto grow = step * i;
+			p.setBrush(aura);
+			p.drawRoundedRect(
+				QRect(
+					geometry.x - grow,
+					geometry.y - grow,
+					geometry.width + 2 * grow,
+					geometry.height + 2 * grow),
+				(geometry.height + 2 * grow) / 2.,
+				(geometry.height + 2 * grow) / 2.);
+		}
+		p.setBrush(accent);
 		p.drawRoundedRect(
 			QRect(
-				geometry.x - grow,
-				geometry.y - grow,
-				geometry.width + 2 * grow,
-				geometry.height + 2 * grow),
-			(geometry.height + 2 * grow) / 2.,
-			(geometry.height + 2 * grow) / 2.);
+				geometry.x,
+				geometry.y,
+				geometry.width,
+				geometry.height),
+			geometry.height / 2.,
+			geometry.height / 2.);
 	}
-	p.setBrush(accent);
-	p.drawRoundedRect(
-		QRect(
-			geometry.x,
-			geometry.y,
-			geometry.width,
-			geometry.height),
-		geometry.height / 2.,
-		geometry.height / 2.);
+	p.restore();
 }
 
 } // namespace Ui::BeyGram

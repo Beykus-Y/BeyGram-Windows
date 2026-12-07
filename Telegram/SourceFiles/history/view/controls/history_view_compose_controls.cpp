@@ -5908,7 +5908,12 @@ void ComposeControls::paintBackground(QPainter &p, QRect full, QRect clip) {
 			full,
 			false,
 			background)));
-		Ui::BeyGram::PaintChromeAccent(p, full, false, background);
+		Ui::BeyGram::PaintChromeAccent(
+			p,
+			full,
+			false,
+			background,
+			_st.radius);
 	} else {
 		fillBackground(QBrush(background));
 	}

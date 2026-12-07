@@ -31,6 +31,14 @@ def code_value(pattern, label):
     return match.group(1)
 
 
+def code_block(name):
+    text = CODE.read_text(encoding="utf-8")
+    match = re.search(rf"^void {name}\(.*?^}}\n", text, re.M | re.S)
+    if not match:
+        fail(f"missing {name} in {CODE.relative_to(ROOT)}")
+    return match.group(0)
+
+
 def rgb(value):
     return tuple(int(value[index:index + 2], 16) for index in (0, 2, 4))
 
@@ -93,6 +101,24 @@ def main():
         fail("aura must stay 3 layers with a 3 dp step")
     if (light_opacity, dark_opacity) != (0.09, 0.14):
         fail("aura opacity drifted from the 9% / 14% tokens")
+
+    aura_reach = layers * step
+    if aura_reach <= inset:
+        fail("aura no longer extends past the inset; review the surface clip")
+    paint = code_block("PaintChromeAccent")
+    for pattern, label in (
+        (r"p\.save\(\);", "painter save"),
+        (r"surface\.addRoundedRect\(QRectF\(area\), radius, radius\);", "rounded surface path"),
+        (r"p\.setClipPath\(surface, Qt::IntersectClip\);", "surface clip"),
+        (r"p\.restore\(\);", "painter restore"),
+    ):
+        if not re.search(pattern, paint):
+            fail(f"missing {label} in PaintChromeAccent")
+    save_at = paint.find("p.save();")
+    clip_at = paint.find("p.setClipPath(surface, Qt::IntersectClip);")
+    restore_at = paint.find("p.restore();")
+    if not (0 <= save_at < clip_at < restore_at):
+        fail("paint state must be saved before the clip and restored afterwards")
 
     light = rgb(code_value(r"constexpr auto kLightAccent = QRgb\(0x([0-9A-Fa-f]{6})\);", "light accent"))
     dark = rgb(code_value(r"constexpr auto kDarkAccent = QRgb\(0x([0-9A-Fa-f]{6})\);", "dark accent"))
@@ -169,6 +195,9 @@ def main():
           f"contrast {contrast(dark, dark_surface):.2f}:1")
     print(f"text contrast: light {contrast((0, 0, 0), light_surface):.2f}:1, "
           f"dark {contrast((255, 255, 255), dark_surface):.2f}:1")
+    print(f"aura reach: {aura_reach:.0f}dp past a {inset:.0f}dp inset, "
+          "clipped to the rounded surface")
+    print("painter state: saved before the clip and restored afterwards")
     print(f"geometry cases checked: {checked} (scale 1x, 1.5x, 2x)")
     print("PASS")
 
