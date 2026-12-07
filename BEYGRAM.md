@@ -13,9 +13,9 @@ upstream sources.
 | Item | Value |
 | --- | --- |
 | Upstream project | `telegramdesktop/tdesktop` |
-| Base release | `v7.4.7` |
-| Base commit | `85d55638476185e9af32aac888371ef9da06cfb9` |
-| App version | `7.4.7` (`Telegram/build/version`) |
+| Base release | `v7.5.1` |
+| Base commit | `ba156448df18114601c1ede75cfc7a654a553ed1` |
+| App version | `7.5.1` (`Telegram/build/version`) |
 | License | GPLv3 with OpenSSL exception (`LICENSE`, `LEGAL`) |
 
 Telegram Desktop copyright notices and license files are kept unchanged. Any
