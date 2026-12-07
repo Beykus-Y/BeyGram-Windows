@@ -28,6 +28,9 @@ tokens (`beygramChromeAccent*` in `ui/chat/chat.style`).
 
 * The light or dark accent is chosen from the lightness of each surface's
   existing background, so a theme change is picked up at paint time.
+* The composer accent is enabled only for chat sections, where the dialog
+  header and the field form one pair. The stories reply field and the settings
+  shortcut composer keep their existing background.
 * The wash keeps the original background alpha; wallpaper and rounded
   composer modes keep their current shape.
 * Accent geometry is centered, shrinks on narrow windows, and uses style

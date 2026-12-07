@@ -1198,6 +1198,7 @@ ComposeControls::ComposeControls(
 : _st(descriptor.stOverride
 	? *descriptor.stOverride
 	: st::defaultComposeControls)
+, _brandChrome(descriptor.brandChrome)
 , _features(descriptor.features)
 , _parent(parent)
 , _panelsParent(descriptor.panelsParent
@@ -5880,32 +5881,37 @@ void ComposeControls::updateAttachBotsMenu() {
 
 void ComposeControls::paintBackground(QPainter &p, QRect full, QRect clip) {
 	const auto background = _st.bg->c;
-	if (_backgroundRect) {
-		auto hq = PainterHighQualityEnabler(p);
-		p.setBrush(QBrush(Ui::BeyGram::ChromeGradient(
+	const auto fillBackground = [&](const QBrush &brush) {
+		if (_backgroundRect) {
+			auto hq = PainterHighQualityEnabler(p);
+			p.setBrush(brush);
+			p.setPen(Qt::NoPen);
+			const auto r = _st.radius;
+			if (_commentsShown && !_commentsShown->isHidden()) {
+				p.drawRoundedRect(_commentsShown->geometry(), r, r);
+				full.setLeft(full.left()
+					+ _commentsShown->width()
+					+ _st.commentsSkip);
+			}
+			if (_starsReaction) {
+				full.setWidth(full.width()
+					- _starsReaction->width()
+					- _st.starsSkip);
+			}
+			p.drawRoundedRect(full, _st.radius, _st.radius);
+		} else {
+			p.fillRect(clip, brush);
+		}
+	};
+	if (_brandChrome) {
+		fillBackground(QBrush(Ui::BeyGram::ChromeGradient(
 			full,
 			false,
 			background)));
-		p.setPen(Qt::NoPen);
-		const auto r = _st.radius;
-		if (_commentsShown && !_commentsShown->isHidden()) {
-			p.drawRoundedRect(_commentsShown->geometry(), r, r);
-			full.setLeft(full.left()
-				+ _commentsShown->width()
-				+ _st.commentsSkip);
-		}
-		if (_starsReaction) {
-			full.setWidth(full.width()
-				- _starsReaction->width()
-				- _st.starsSkip);
-		}
-		p.drawRoundedRect(full, _st.radius, _st.radius);
+		Ui::BeyGram::PaintChromeAccent(p, full, false, background);
 	} else {
-		p.fillRect(
-			clip,
-			QBrush(Ui::BeyGram::ChromeGradient(full, false, background)));
+		fillBackground(QBrush(background));
 	}
-	Ui::BeyGram::PaintChromeAccent(p, full, false, background);
 }
 
 void ComposeControls::escape() {
