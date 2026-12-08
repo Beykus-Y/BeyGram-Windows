@@ -112,21 +112,18 @@ jobs:
           path: src
           submodules: recursive
           persist-credentials: false
-      - name: Verify source and load upstream compile-only parameters
+      - name: Verify source and recursive gitlinks
         shell: pwsh
         run: |
           $actual = git -C src rev-parse HEAD
           if ($LASTEXITCODE -ne 0 -or $actual -ne $env:VALIDATION_SHA) { throw "Unexpected source revision: $actual" }
-          $submodules = git -C src submodule status --recursive
-          if ($LASTEXITCODE -ne 0 -or ($submodules | Where-Object { $_ -match '^[-+U]' })) { throw 'Submodules are not at recorded SHAs.' }
+          $submodules = @(git -C src submodule status --recursive)
+          if ($LASTEXITCODE -ne 0 -or $submodules.Count -eq 0) { throw 'Could not enumerate the recorded gitlinks.' }
+          $submodules | ForEach-Object { Write-Host "gitlink: [$_]" }
+          git -C src submodule foreach --recursive 'test "$(git rev-parse HEAD)" = "$sha1" || { echo "Mismatched gitlink $displaypath expected $sha1"; git rev-parse HEAD; exit 1; }'
+          if ($LASTEXITCODE -ne 0) { throw 'Submodule HEAD differs from its recorded gitlink.' }
+          if ($submodules | Where-Object { $_ -cmatch '^[-U]' }) { throw 'A recorded submodule is uninitialized or conflicted.' }
           Write-Host "Compiling exact source $actual"
-          $docs = Get-Content src/docs/building-win.md -Raw
-          if ($docs -notmatch 'TEST ONLY credentials') { throw 'Upstream compile-only test configuration note is missing.' }
-          $id = [regex]::Match($docs, '\*\*api_id\*\*:\s*(\d+)')
-          $hash = [regex]::Match($docs, '\*\*api_hash\*\*:\s*([a-fA-F0-9]{32})')
-          if (!$id.Success -or !$hash.Success) { throw 'Upstream documented test configuration cannot be parsed.' }
-          "BEYGRAM_TEST_API_ID=$($id.Groups[1].Value)" >> $env:GITHUB_ENV
-          "BEYGRAM_TEST_API_HASH=$($hash.Groups[1].Value)" >> $env:GITHUB_ENV
       - name: Prepare pinned upstream Windows Debug dependencies
         shell: cmd
         run: |
@@ -139,7 +136,7 @@ jobs:
         run: |
           call "%BEYGRAM_VCVARS%" -vcvars_ver=14.44 10.0.26100.0 || exit /b 1
           pushd src\Telegram || exit /b 1
-          call configure.bat x64 -D TDESKTOP_API_ID=%BEYGRAM_TEST_API_ID% -D TDESKTOP_API_HASH=%BEYGRAM_TEST_API_HASH% -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON || exit /b 1
+          call configure.bat x64 -D TDESKTOP_API_TEST=ON -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON || exit /b 1
           cd .. || exit /b 1
           cmake --build out --config Debug --target Telegram --parallel 3 || exit /b 1
           if not exist out\Debug\Telegram.exe exit /b 1
