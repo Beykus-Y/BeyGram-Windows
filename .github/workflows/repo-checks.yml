@@ -14,6 +14,7 @@ on:
     branches:
       - main
       - DEV
+      - jarvis/bgdesktop-pr19-cold-start-1208
   pull_request:
     branches:
       - main
@@ -84,9 +85,9 @@ jobs:
         run: |
           cat Telegram/build/version
 
-  windows-pr19:
-    name: Windows x64 Debug compile (PR 19)
-    if: github.event_name == 'pull_request' && github.event.pull_request.number == 19 && github.event.pull_request.head.repo.full_name == github.repository
+  windows-pr19-cold-start:
+    name: Windows x64 Debug compile and cold start (PR 19)
+    if: github.event_name == 'push' && github.ref == 'refs/heads/jarvis/bgdesktop-pr19-cold-start-1208' && github.repository == 'Beykus-Y/BeyGram-Windows'
     runs-on: windows-2025-vs2026
     timeout-minutes: 300
     env:
@@ -147,3 +148,88 @@ jobs:
           cmake --build out --config Debug --target Telegram --parallel 3 || exit /b 1
           if not exist out\Debug\Telegram.exe exit /b 1
           echo Windows Debug executable compiled from %VALIDATION_SHA%
+
+      - name: Cold-start built application in an empty profile
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type @'
+          using System;
+          using System.Runtime.InteropServices;
+          public static class StartupWindow {
+            [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left, Top, Right, Bottom; }
+            [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
+            [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr hwnd, out Rect rect);
+            [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+            [DllImport("user32.dll", SetLastError = true)]
+            public static extern IntPtr SendMessageTimeout(IntPtr hwnd, uint msg, UIntPtr w, IntPtr l, uint flags, uint timeout, out UIntPtr result);
+            [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hwnd, IntPtr hdc, uint flags);
+          }
+          '@
+          $exe = (Resolve-Path -LiteralPath 'src\out\Debug\Telegram.exe').Path
+          $profileDir = Join-Path $env:RUNNER_TEMP ("beygram-cold-" + [Guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $profileDir | Out-Null
+          if (@(Get-ChildItem -LiteralPath $profileDir -Force).Count) { throw 'Profile is not empty.' }
+          $info = [Diagnostics.ProcessStartInfo]::new($exe)
+          $info.UseShellExecute = $false
+          $info.WorkingDirectory = Split-Path -Parent $exe
+          $info.ArgumentList.Add('-workdir')
+          $info.ArgumentList.Add($profileDir)
+          $p = [Diagnostics.Process]::Start($info)
+          try {
+            $watch = [Diagnostics.Stopwatch]::StartNew()
+            $ready = $false
+            while ($watch.Elapsed.TotalSeconds -lt 100) {
+              $p.Refresh()
+              if ($p.HasExited) { throw "Application exited before startup was ready (exit $($p.ExitCode))." }
+              $hwnd = $p.MainWindowHandle
+              [uint32]$owner = 0
+              [UIntPtr]$reply = [UIntPtr]::Zero
+              $rect = [StartupWindow+Rect]::new()
+              if ($hwnd -ne [IntPtr]::Zero -and [StartupWindow]::IsWindowVisible($hwnd) -and
+                  [StartupWindow]::GetWindowThreadProcessId($hwnd, [ref]$owner) -ne 0 -and $owner -eq $p.Id -and
+                  [StartupWindow]::GetClientRect($hwnd, [ref]$rect) -and $rect.Right -ge 320 -and $rect.Bottom -ge 200 -and
+                  [StartupWindow]::SendMessageTimeout($hwnd, 0, [UIntPtr]::Zero, [IntPtr]::Zero, 2, 2000, [ref]$reply) -ne [IntPtr]::Zero -and
+                  (Test-Path -LiteralPath (Join-Path $profileDir 'tdata') -PathType Container)) {
+                $ready = $true
+                break
+              }
+              Start-Sleep -Milliseconds 500
+            }
+            if (-not $ready) { throw 'No responsive visible window owned by the launched process with a newly initialized profile.' }
+            Write-Host "Cold startup passed: visible, responsive $($rect.Right)x$($rect.Bottom) client window; fresh tdata; $([Math]::Round($watch.Elapsed.TotalSeconds, 2)) s; no login attempted."
+            try {
+              Add-Type -AssemblyName System.Drawing.Common
+              $bmp = [Drawing.Bitmap]::new($rect.Right, $rect.Bottom)
+              try {
+                $graphics = [Drawing.Graphics]::FromImage($bmp)
+                try {
+                  $dc = $graphics.GetHdc()
+                  try { $rendered = [StartupWindow]::PrintWindow($hwnd, $dc, 3) }
+                  finally { $graphics.ReleaseHdc($dc) }
+                } finally { $graphics.Dispose() }
+                $colors = [Collections.Generic.HashSet[int]]::new()
+                for ($y=0; $y -lt $bmp.Height; $y+=17) {
+                  for ($x=0; $x -lt $bmp.Width; $x+=17) {
+                    [void]$colors.Add($bmp.GetPixel($x,$y).ToArgb())
+                  }
+                }
+                if ($rendered -and $colors.Count -ge 8) {
+                  Write-Host "Startup render smoke: non-uniform pixels captured in memory ($($colors.Count) sample colors); no screenshot retained. Not a chat layout or theme check."
+                } else {
+                  Write-Host 'Startup paint is unverified: the CI window could not be sampled reliably. Not a chat layout check.'
+                }
+              } finally { $bmp.Dispose() }
+            } catch {
+              Write-Host 'Startup paint is unverified: capture API unavailable. No screenshot retained.'
+            }
+          } finally {
+            if ($null -ne $p) {
+              if (-not $p.HasExited) {
+                try { $p.Kill($true); [void]$p.WaitForExit(5000) } catch { }
+              }
+              $p.Dispose()
+            }
+            Remove-Item -LiteralPath $profileDir -Force -Recurse -ErrorAction SilentlyContinue
+          }
