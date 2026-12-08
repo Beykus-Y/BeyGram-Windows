@@ -138,6 +138,7 @@ struct ComposeControlsDescriptor {
 	std::shared_ptr<ChatHelpers::Show> show;
 	Fn<void(not_null<DocumentData*>)> unavailableEmojiPasted;
 	ComposeControlsMode mode = ComposeControlsMode::Normal;
+	bool brandChrome = true;
 	Fn<SendMenu::Details()> sendMenuDetails = nullptr;
 	Window::SessionController *regularWindow = nullptr;
 	rpl::producer<ChatHelpers::FileChosen> stickerOrEmojiChosen;
@@ -539,6 +540,7 @@ private:
 	void migrateWelcomeFieldToRichEditor();
 
 	const style::ComposeControls &_st;
+	bool _brandChrome = true;
 	ChatHelpers::ComposeFeatures _features;
 	const not_null<Ui::RpWidget*> _parent;
 	const not_null<QWidget*> _panelsParent;

@@ -113,6 +113,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "support/support_common.h"
 #include "support/support_helper.h"
 #include "ui/boxes/confirm_box.h"
+#include "ui/chat/beygram_chat_chrome.h"
 #include "ui/chat/choose_send_as.h"
 #include "ui/controls/compose_ai_button_factory.h"
 #include "ui/controls/emoji_button.h"
@@ -1197,6 +1198,7 @@ ComposeControls::ComposeControls(
 : _st(descriptor.stOverride
 	? *descriptor.stOverride
 	: st::defaultComposeControls)
+, _brandChrome(descriptor.brandChrome)
 , _features(descriptor.features)
 , _parent(parent)
 , _panelsParent(descriptor.panelsParent
@@ -5878,25 +5880,42 @@ void ComposeControls::updateAttachBotsMenu() {
 }
 
 void ComposeControls::paintBackground(QPainter &p, QRect full, QRect clip) {
-	if (_backgroundRect) {
-		auto hq = PainterHighQualityEnabler(p);
-		p.setBrush(_st.bg);
-		p.setPen(Qt::NoPen);
-		const auto r = _st.radius;
-		if (_commentsShown && !_commentsShown->isHidden()) {
-			p.drawRoundedRect(_commentsShown->geometry(), r, r);
-			full.setLeft(full.left()
-				+ _commentsShown->width()
-				+ _st.commentsSkip);
+	const auto background = _st.bg->c;
+	const auto fillBackground = [&](const QBrush &brush) {
+		if (_backgroundRect) {
+			auto hq = PainterHighQualityEnabler(p);
+			p.setBrush(brush);
+			p.setPen(Qt::NoPen);
+			const auto r = _st.radius;
+			if (_commentsShown && !_commentsShown->isHidden()) {
+				p.drawRoundedRect(_commentsShown->geometry(), r, r);
+				full.setLeft(full.left()
+					+ _commentsShown->width()
+					+ _st.commentsSkip);
+			}
+			if (_starsReaction) {
+				full.setWidth(full.width()
+					- _starsReaction->width()
+					- _st.starsSkip);
+			}
+			p.drawRoundedRect(full, _st.radius, _st.radius);
+		} else {
+			p.fillRect(clip, brush);
 		}
-		if (_starsReaction) {
-			full.setWidth(full.width()
-				- _starsReaction->width()
-				- _st.starsSkip);
-		}
-		p.drawRoundedRect(full, _st.radius, _st.radius);
+	};
+	if (_brandChrome) {
+		fillBackground(QBrush(Ui::BeyGram::ChromeGradient(
+			full,
+			false,
+			background)));
+		Ui::BeyGram::PaintChromeAccent(
+			p,
+			full,
+			false,
+			background,
+			_st.radius);
 	} else {
-		p.fillRect(clip, _st.bg);
+		fillBackground(QBrush(background));
 	}
 }
 
