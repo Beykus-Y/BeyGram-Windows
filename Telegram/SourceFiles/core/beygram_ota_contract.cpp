@@ -61,6 +61,12 @@ bool VerifySignature(
 
 } // namespace
 
+bool VersionAtLeast(const QString &version, const QString &minimum) {
+	const auto candidate = Version(version);
+	const auto floor = Version(minimum);
+	return candidate && floor && *candidate >= *floor;
+}
+
 bool IsChannel(const QString &channel) {
 	return channel == QStringLiteral("dev") || channel == QStringLiteral("stable");
 }
@@ -96,8 +102,6 @@ std::optional<Manifest> VerifyManifest(
 	const auto size = json.value(QStringLiteral("size")).toInteger();
 	const auto version = json.value(QStringLiteral("version")).toString();
 	const auto hash = json.value(QStringLiteral("sha256")).toString();
-	const auto candidateVersion = Version(version);
-	const auto currentVersion = Version(installedVersion);
 	static const auto hashPattern = QRegularExpression(QStringLiteral("\\A[0-9a-f]{64}\\z"));
 	if (json.size() != 10
 			|| json.value(QStringLiteral("schema")).toInteger() != 1
@@ -107,7 +111,7 @@ std::optional<Manifest> VerifyManifest(
 			|| json.value(QStringLiteral("asset")).toString() != QString::fromLatin1(kArchiveName)
 			|| (!expectedTag.isEmpty() && tag != expectedTag)
 			|| build <= installedBuild || TagBuild(tag, channel) != build
-			|| !candidateVersion || !currentVersion || *candidateVersion < *currentVersion
+			|| !VersionAtLeast(version, installedVersion)
 			|| size < 1 || size > kMaxArchive
 			|| !hashPattern.match(hash).hasMatch()) {
 		return std::nullopt;

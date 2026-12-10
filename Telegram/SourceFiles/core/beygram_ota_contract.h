@@ -25,6 +25,7 @@ struct Manifest {
 	QByteArray sha256;
 };
 
+[[nodiscard]] bool VersionAtLeast(const QString &version, const QString &minimum);
 [[nodiscard]] bool IsChannel(const QString &channel);
 [[nodiscard]] qint64 TagBuild(const QString &tag, const QString &channel);
 [[nodiscard]] std::optional<Manifest> VerifyManifest(

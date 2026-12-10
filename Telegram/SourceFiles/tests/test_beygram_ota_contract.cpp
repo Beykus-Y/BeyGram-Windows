@@ -75,6 +75,9 @@ int main() {
 			++failures;
 		}
 	};
+	expect(VersionAtLeast(QStringLiteral("0.0.10.0"), QStringLiteral("0.0.2.0")), "compare versions numerically");
+	expect(!VersionAtLeast(QStringLiteral("0.0.2.0"), QStringLiteral("0.0.10.0")), "reject a product downgrade");
+	expect(!VersionAtLeast(QStringLiteral("0.0.02.0"), QStringLiteral("0.0.2.0")), "reject ambiguous versions");
 	const auto key = TestKey();
 	const auto otherKey = TestKey();
 	if (!key || !otherKey) {

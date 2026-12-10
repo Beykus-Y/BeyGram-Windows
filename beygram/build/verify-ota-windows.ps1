@@ -57,13 +57,14 @@ if ($Mode -eq 'IsolatedUser') {
     $new = Join-Path $cache 'run-43\BeyGram.exe'
     $staged = Join-Path $cache 'candidate-43.bgo'
     $floor = Join-Path $cache 'last-started-build'
+    $stamp = Get-Content -LiteralPath (Join-Path $Fixture 'old\beygram-build.json') -Raw | ConvertFrom-Json
     $fixtureHash = (Get-FileHash -LiteralPath $old -Algorithm SHA256).Hash
     try {
         # Genuine package and signed metadata, then one changed signature byte.
         Copy-Item -LiteralPath (Join-Path $Fixture 'tampered.bgo') -Destination $staged
         $start = Start-Process -FilePath $old -WorkingDirectory (Split-Path -Parent $old) -PassThru
         $window = Wait-Window $old
-        if ((Get-Content -LiteralPath $floor -Raw) -cne '42' -or
+        if ((Get-Content -LiteralPath $floor -Raw) -cne ('42|' + $stamp.version) -or
                 (Test-Path -LiteralPath $new)) {
             throw 'The damaged signature did not fail closed.'
         }
@@ -74,7 +75,7 @@ if ($Mode -eq 'IsolatedUser') {
         Copy-Item -LiteralPath (Join-Path $Fixture 'signed.bgo') -Destination $staged -Force
         $start = Start-Process -FilePath $old -WorkingDirectory (Split-Path -Parent $old) -PassThru
         $window = Wait-Window $new
-        if (-not $start.WaitForExit(4000) -or (Get-Content -LiteralPath $floor -Raw) -cne '43' -or
+        if (-not $start.WaitForExit(4000) -or (Get-Content -LiteralPath $floor -Raw) -cne ('43|' + $stamp.version) -or
                 (Get-Content -LiteralPath $marker).Trim() -cne 'preserve this profile' -or
                 (Get-FileHash -LiteralPath $old -Algorithm SHA256).Hash -cne $fixtureHash) {
             throw 'The staged client did not hand off safely while preserving the original profile and executable.'

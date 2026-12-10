@@ -41,7 +41,8 @@ Use HTTPS GitHub release URLs only. There is no tag override or server override
 at runtime. Clients accept a strictly higher build on their compile-time
 channel and will not select an older numeric product version. Test/stable do
 not share an OTA cache. On an old executable, the highest started build in
-the cache prevents automatic reuse of an older version after newer code may
+the cache holds both the build number and product version, preventing automatic
+reuse of an older version after newer code may
 have changed the profile. A missing/corrupt replacement then requires a manual
 latest build, not a profile reset.
 
@@ -56,6 +57,8 @@ The original executable stays present as the bootstrap; stale cached versions
 are not silently deleted. Initial releases should keep rollout to DEV and
 watch cache size until a safe retention policy is added.
 
+The PR checks compile and run the exact portable manifest verifier on Ubuntu
+without the Windows SDK; this is a fast contract check, not a Windows build.
 The Windows PR workflow runs test_beygram_ota_contract and
 test_beygram_ota_archive with TDESKTOP_BUILD_UPDATE_TESTS=ON, followed by
 two authenticated versions in an offline non-admin profile on the disposable

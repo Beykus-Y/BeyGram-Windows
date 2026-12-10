@@ -62,6 +62,10 @@ bool NormalPrivilege() {
 	return known && !elevation.TokenIsElevated;
 }
 
+QString VersionName() {
+	return QString::fromLatin1(kVersion);
+}
+
 QString Channel() {
 	return QString::fromLatin1(kChannel);
 }
@@ -72,7 +76,7 @@ bool Eligible() {
 	const auto standardLaunch = arguments.size() == 1
 		|| (arguments.size() == 3 && arguments[1] == QStringLiteral("-workdir")
 			&& QDir(arguments[2]).canonicalPath() == data);
-	return kBuild > 0 && *kPublicKey && Channel() == QStringLiteral("dev") && NormalPrivilege()
+	return kBuild > 0 && *kPublicKey && VersionAtLeast(VersionName(), VersionName()) && Channel() == QStringLiteral("dev") && NormalPrivilege()
 		&& Core::UpdaterDisabled() && !cNoStartUpdate() && !cManyInstance()
 		&& cExeName().compare(QString::fromLatin1(kExe), Qt::CaseInsensitive) == 0
 		&& standardLaunch && QFileInfo(data).fileName() == QStringLiteral("BeyGram Desktop")
@@ -99,26 +103,38 @@ QString Store() {
 	return base;
 }
 
-qint64 ReadFloor(const QString &path) {
+struct Floor {
+	qint64 build;
+	QString version;
+};
+
+std::optional<Floor> ReadFloor(const QString &path) {
 	if (!QFileInfo::exists(path)) {
-		return 0;
+		return Floor{ 0, VersionName() };
 	}
 	QFile file(path);
-	if (!PlainFile(path) || !file.open(QIODevice::ReadOnly) || file.size() > 11) {
-		return -1;
+	if (!PlainFile(path) || !file.open(QIODevice::ReadOnly) || file.size() > 40) {
+		return std::nullopt;
 	}
-	const auto bytes = file.readAll();
-	const auto number = bytes.toLongLong();
-	return number > 0 && QByteArray::number(number) == bytes ? number : -1;
+	const auto fields = file.readAll().split('|');
+	if (fields.size() != 2) {
+		return std::nullopt;
+	}
+	const auto number = fields[0].toLongLong();
+	const auto version = QString::fromLatin1(fields[1]);
+	if (number <= 0 || QByteArray::number(number) != fields[0] || !VersionAtLeast(version, version)) {
+		return std::nullopt;
+	}
+	return Floor{ number, version };
 }
 
-bool WriteFloor(const QString &path, qint64 floor) {
+bool WriteFloor(const QString &path) {
 	if (QFileInfo::exists(path) && !PlainFile(path)) {
 		return false;
 	}
 	QSaveFile file(path);
 	file.setDirectWriteFallback(false);
-	const auto bytes = QByteArray::number(floor);
+	const auto bytes = QByteArray::number(kBuild) + '|' + VersionName().toLatin1();
 	return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size() && file.commit();
 }
 
@@ -140,7 +156,7 @@ QList<qint64> Packages(const QString &root) {
 	return result;
 }
 
-bool StageLaunch(const QString &root, qint64 build) {
+bool StageLaunch(const QString &root, qint64 build, const QString &minimumVersion) {
 	const auto filePath = BuildPath(root + '/', build);
 	QFile file(filePath);
 	if (!PlainFile(filePath) || !file.open(QIODevice::ReadOnly)
@@ -161,7 +177,7 @@ bool StageLaunch(const QString &root, qint64 build) {
 	const auto signature = file.read(signatureLength);
 	const auto tag = QStringLiteral("desktop-") + Channel() + '-' + QString::number(build);
 	const auto manifest = VerifyManifest(
-		manifestBytes, signature, kPublicKey, Channel(), tag, kBuild, QString::fromLatin1(kVersion));
+		manifestBytes, signature, kPublicKey, Channel(), tag, kBuild, minimumVersion);
 	if (!manifest || manifestBytes.size() != manifestLength || signature.size() != signatureLength
 			|| file.size() - file.pos() != manifest->size) {
 		return false;
@@ -369,15 +385,19 @@ Startup PrepareStagedLaunch() {
 	}
 	const auto floorPath = root + QStringLiteral("/last-started-build");
 	const auto floor = ReadFloor(floorPath);
-	if (floor < 0) {
+	if (!floor) {
 		return Startup::RepairRequired;
 	}
+	const auto minimumVersion = VersionAtLeast(floor->version, VersionName())
+		? floor->version : VersionName();
 	for (const auto build : Packages(root)) {
-		if (build >= floor && build > kBuild && StageLaunch(root, build)) {
+		if (build >= floor->build && build > kBuild && StageLaunch(root, build, minimumVersion)) {
 			return Startup::Relaunch;
 		}
 	}
-	if (floor > kBuild || (floor < kBuild && !WriteFloor(floorPath, kBuild))) {
+	if (floor->build > kBuild || !VersionAtLeast(VersionName(), floor->version)
+			|| (floor->build == kBuild && floor->version != VersionName())
+			|| (floor->build < kBuild && !WriteFloor(floorPath))) {
 		return Startup::RepairRequired;
 	}
 	return Startup::None;
