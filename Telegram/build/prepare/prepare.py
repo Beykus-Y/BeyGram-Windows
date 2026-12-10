@@ -2004,7 +2004,7 @@ win_mac:
     git fetch --depth=1 origin """ + walletEngineRevision + """
     git checkout FETCH_HEAD
     git apply ../patches/wallet-engine.patch
-    git apply """" + walletEngineSerdePatch + """"
+    git apply """ + '"' + walletEngineSerdePatch + '"' + """
 """)
 
 tinyasrRevision = 'e034289132667fa8e87dd8d474a4dc59d447b2dc'
