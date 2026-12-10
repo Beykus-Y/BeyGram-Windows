@@ -575,8 +575,10 @@ win:
 
 stage('jom', """
 win:
-    powershell -Command "iwr -OutFile ./jom.zip https://master.qt.io/official_releases/jom/jom_1_1_3.zip"
-    powershell -Command "Expand-Archive ./jom.zip"
+    curl.exe --fail --location --retry 3 --silent --show-error --output jom.zip https://master.qt.io/official_releases/jom/jom_1_1_3.zip
+    python -c "import hashlib, sys; sys.exit(0 if hashlib.sha256(open('jom.zip', 'rb').read()).hexdigest() == '128fdd846fe24f8594eed37d1d8929a0ea78df563537c0c1b1861a635013fff8' else 'Qt jom 1.1.3 archive SHA-256 mismatch')"
+    python -m zipfile -e jom.zip jom
+    if not exist jom\\jom.exe exit /b 1
     del jom.zip
 """, 'ThirdParty')
 
