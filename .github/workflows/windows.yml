@@ -42,7 +42,8 @@ jobs:
           stop="$(cat /proc/sys/kernel/random/uuid)"
           echo "::stop-commands::$stop"
           grep -aE 'FAILED|fatal error|No space left|error (C[0-9]+|LNK[0-9]+)|\[([1-9][0-9]?)/39\]' "$log" | tail -n 40 | cut -c 1-600 || true
-          tail -n 130 "$log" | cut -c 1-600
+          grep -a -n -B 35 -A 60 -E '\[39/39\].*FAILED' "$log" | cut -c 1-1000 || true
+          tail -n 60 "$log" | cut -c 1-600
           echo "::$stop::"
           echo "::error::Temporary diagnostic only. Restore full Windows prepare before merge."
           exit 1
