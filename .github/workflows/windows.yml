@@ -19,7 +19,7 @@ permissions:
 
 jobs:
   prepare-check:
-    name: 'Windows x64 dependency regression: jom + OpenSSL'
+    name: 'Windows x64 dependency regression: bootstrap + OpenSSL + Opus'
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.repository == 'Beykus-Y/BeyGram-Windows'
     runs-on: windows-2025-vs2026
     timeout-minutes: 30
@@ -55,14 +55,18 @@ jobs:
           New-Item -ItemType Directory -Force "$env:GITHUB_WORKSPACE\..\ThirdParty" | Out-Null
           New-Item -ItemType Directory -Force "$env:GITHUB_WORKSPACE\..\Libraries\win64" | Out-Null
 
-      - name: Prepare real jom and both native OpenSSL variants (no secrets)
+      - name: Prepare actual Windows bootstrap tools, OpenSSL and Opus (no secrets)
         shell: cmd
         run: |
           call "%BEYGRAM_VCVARS%" -vcvars_ver=14.44 10.0.26100.0 || exit /b 1
           if not "%VCToolsVersion:~0,5%"=="14.44" exit /b 1
           if not "%WindowsSDKVersion:~0,12%"=="10.0.26100.0" exit /b 1
-          call Telegram\build\prepare\win.bat silent msys64 jom openssl3 || exit /b 1
+          call Telegram\build\prepare\win.bat silent msys64 NuGet jom rust openssl3 opus || exit /b 1
+          if not exist "%GITHUB_WORKSPACE%\..\ThirdParty\NuGet\nuget.exe" exit /b 1
           if not exist "%GITHUB_WORKSPACE%\..\ThirdParty\jom\jom.exe" exit /b 1
+          if not exist "%GITHUB_WORKSPACE%\..\ThirdParty\rust\cargo\bin\rustup.exe" exit /b 1
+          if not exist "%GITHUB_WORKSPACE%\..\Libraries\win64\opus\out\Debug\opus.lib" exit /b 1
+          if not exist "%GITHUB_WORKSPACE%\..\Libraries\win64\opus\out\Release\opus.lib" exit /b 1
           for %%V in (out.dbg out) do (
             if not exist "%GITHUB_WORKSPACE%\..\Libraries\win64\openssl3\%%V\libcrypto.lib" exit /b 1
             if not exist "%GITHUB_WORKSPACE%\..\Libraries\win64\openssl3\%%V\libssl.lib" exit /b 1
