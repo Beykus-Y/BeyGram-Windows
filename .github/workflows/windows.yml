@@ -20,36 +20,32 @@ permissions:
 
 jobs:
   prepare-check:
-    name: Windows x64 full production dependency prepare (no secrets)
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.repository == 'Beykus-Y/BeyGram-Windows'
-    runs-on: windows-2025-vs2026
-    timeout-minutes: 360
+    name: Temporary prepare failure log retrieval (do not merge)
+    if: github.event_name == 'pull_request' && github.event.pull_request.number == 25 && github.event.pull_request.head.repo.full_name == github.repository && github.repository == 'Beykus-Y/BeyGram-Windows'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
     steps:
-      - name: Checkout the proposed merge and pinned submodules
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          submodules: recursive
-          persist-credentials: false
-
-      - name: Run the same full preparation as the DEV package (no secrets)
-        shell: pwsh
+      - name: Read bounded output from the failed dependency preparation
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          New-Item -ItemType Directory -Force "$env:GITHUB_WORKSPACE\..\ThirdParty" | Out-Null
-          New-Item -ItemType Directory -Force "$env:GITHUB_WORKSPACE\..\Libraries\win64" | Out-Null
-          .\beygram\build\build-windows.ps1 -Configuration Release -PrepareOnly
-
-      - name: Verify the Breakpad client remains built in both configurations
-        shell: pwsh
-        run: |
-          foreach ($config in @('Debug', 'Release')) {
-            $root = Join-Path $env:GITHUB_WORKSPACE "..\Libraries\win64\breakpad\src\out\${config}_x64\obj\client\windows"
-            foreach ($library in @('common.lib', 'crash_generation\crash_generation_client.lib', 'handler\exception_handler.lib')) {
-              $path = Join-Path $root $library
-              if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or (Get-Item -LiteralPath $path).Length -le 0) {
-                throw "Missing or empty Breakpad client library: $path"
-              }
-            }
-          }
+          set -euo pipefail
+          log="$RUNNER_TEMP/desktop-prepare-failed.log"
+          curl --fail --location --silent --show-error --max-time 120 \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header "Accept: application/vnd.github+json" \
+            --header "X-GitHub-Api-Version: 2026-03-10" \
+            https://api.github.com/repos/Beykus-Y/BeyGram-Windows/actions/jobs/149476101615/logs \
+            --output "$log"
+          stop="$(cat /proc/sys/kernel/random/uuid)"
+          echo "::stop-commands::$stop"
+          grep -aE 'FAILED|fatal error|No space left|error (C[0-9]+|LNK[0-9]+)|\[([1-9][0-9]?)/39\]' "$log" | tail -n 40 | cut -c 1-600 || true
+          tail -n 130 "$log" | cut -c 1-600
+          echo "::$stop::"
+          echo "::error::Temporary diagnostic only. Restore full Windows prepare before merge."
+          exit 1
 
   build:
     if: github.event_name == 'push' && github.ref == 'refs/heads/DEV' && github.repository == 'Beykus-Y/BeyGram-Windows'
