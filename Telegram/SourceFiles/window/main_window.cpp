@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/application.h"
 #include "core/sandbox.h"
 #include "core/shortcuts.h"
+#include "core/version.h"
 #include "core/update_channel.h"
 #include "data/data_forum_topic.h"
 #include "data/data_saved_sublist.h"
@@ -992,7 +993,7 @@ void MainWindow::updateTitle() {
 	const auto key = session ? session->activeChatCurrent() : Dialogs::Key();
 	const auto thread = key ? key.thread() : nullptr;
 	if (!thread || settings.hideChatName) {
-		const auto title = user.isEmpty() ? u"Telegram"_q : user;
+		const auto title = user.isEmpty() ? AppName.utf16() : user;
 		setDialogTitle(title + added + suffix, thread);
 		return;
 	}
