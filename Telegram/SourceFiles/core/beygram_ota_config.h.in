@@ -1,0 +1,8 @@
+#pragma once
+
+namespace Core::BeyGramOta {
+inline constexpr auto kBuild = @BEYGRAM_OTA_BUILD@LL;
+inline constexpr auto kChannel = "@BEYGRAM_OTA_CHANNEL@";
+inline constexpr auto kVersion = "@BEYGRAM_OTA_VERSION@";
+inline constexpr auto kPublicKey = R"BGOTA(@beygram_ota_public_key@)BGOTA";
+} // namespace Core::BeyGramOta

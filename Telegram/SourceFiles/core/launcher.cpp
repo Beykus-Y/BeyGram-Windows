@@ -15,6 +15,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/main_queue_processor.h"
 #include "core/crash_reports.h"
 #include "core/update_checker.h"
+#ifdef BEYGRAM_DESKTOP_OTA_AVAILABLE
+#include "core/beygram_ota_win.h"
+#endif
 #include "core/sandbox.h"
 #include "core/version.h"
 #include "base/concurrent_timer.h"
@@ -439,6 +442,9 @@ int Launcher::exec() {
 	ThirdParty::finish();
 	Platform::finish();
 	Logs::finish();
+#ifdef BEYGRAM_DESKTOP_OTA_AVAILABLE
+	BeyGramOta::LaunchPreparedAfterShutdown();
+#endif
 
 	return result;
 }
