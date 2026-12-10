@@ -9,6 +9,14 @@ on:
       - '.github/workflows/windows.yml'
       - 'Telegram/build/prepare/**'
       - 'cmake'
+      - 'Telegram/CMakeLists.txt'
+      - 'Telegram/cmake/beygram_ota.cmake'
+      - 'Telegram/SourceFiles/core/beygram_ota_*'
+      - 'Telegram/SourceFiles/core/launcher.cpp'
+      - 'Telegram/SourceFiles/core/sandbox.cpp'
+      - 'Telegram/SourceFiles/tests/test_beygram_ota_*'
+      - 'beygram/build/*ota*'
+      - 'beygram/build/build-windows.ps1'
 
 concurrency:
   group: desktop-win64-dev-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
@@ -19,7 +27,7 @@ permissions:
 
 jobs:
   prepare-check:
-    name: 'Windows x64 dependency regression: jom + OpenSSL'
+    name: 'Windows x64 dependency regression: bootstrap + OpenSSL + Opus'
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.repository == 'Beykus-Y/BeyGram-Windows'
     runs-on: windows-2025-vs2026
     timeout-minutes: 30
@@ -55,32 +63,39 @@ jobs:
           New-Item -ItemType Directory -Force "$env:GITHUB_WORKSPACE\..\ThirdParty" | Out-Null
           New-Item -ItemType Directory -Force "$env:GITHUB_WORKSPACE\..\Libraries\win64" | Out-Null
 
-      - name: Prepare real jom and both native OpenSSL variants (no secrets)
+      - name: Prepare actual Windows bootstrap tools, OpenSSL and Opus (no secrets)
         shell: cmd
         run: |
           call "%BEYGRAM_VCVARS%" -vcvars_ver=14.44 10.0.26100.0 || exit /b 1
           if not "%VCToolsVersion:~0,5%"=="14.44" exit /b 1
           if not "%WindowsSDKVersion:~0,12%"=="10.0.26100.0" exit /b 1
-          call Telegram\build\prepare\win.bat silent msys64 jom openssl3 || exit /b 1
+          call Telegram\build\prepare\win.bat silent msys64 NuGet jom rust openssl3 opus || exit /b 1
+          if not exist "%GITHUB_WORKSPACE%\..\ThirdParty\NuGet\nuget.exe" exit /b 1
           if not exist "%GITHUB_WORKSPACE%\..\ThirdParty\jom\jom.exe" exit /b 1
+          if not exist "%GITHUB_WORKSPACE%\..\ThirdParty\rust\cargo\bin\rustup.exe" exit /b 1
+          if not exist "%GITHUB_WORKSPACE%\..\Libraries\win64\opus\out\Debug\opus.lib" exit /b 1
+          if not exist "%GITHUB_WORKSPACE%\..\Libraries\win64\opus\out\Release\opus.lib" exit /b 1
           for %%V in (out.dbg out) do (
             if not exist "%GITHUB_WORKSPACE%\..\Libraries\win64\openssl3\%%V\libcrypto.lib" exit /b 1
             if not exist "%GITHUB_WORKSPACE%\..\Libraries\win64\openssl3\%%V\libssl.lib" exit /b 1
           )
 
   build:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/DEV' && github.repository == 'Beykus-Y/BeyGram-Windows'
+    if: github.repository == 'Beykus-Y/BeyGram-Windows' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)
+    env:
+      BEYGRAM_EXACT_SOURCE: ${{ github.event.pull_request.head.sha || github.sha }}
     runs-on: windows-2025-vs2026
     timeout-minutes: 360
     steps:
-      - name: Checkout exact DEV source
+      - name: Checkout exact source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ env.BEYGRAM_EXACT_SOURCE }}
           submodules: recursive
           persist-credentials: false
 
       - name: Check production API credentials before dependency preparation
+        if: github.event_name == 'push'
         shell: pwsh
         env:
           BEYGRAM_API_ID: ${{ secrets.BEYGRAM_API_ID }}
@@ -94,7 +109,7 @@ jobs:
       - name: Verify source and build prerequisites
         shell: pwsh
         run: |
-          if ((git rev-parse HEAD) -cne $env:GITHUB_SHA) { throw 'Unexpected source SHA.' }
+          if ((git rev-parse HEAD) -cne $env:BEYGRAM_EXACT_SOURCE) { throw 'Unexpected source SHA.' }
           $drive = [IO.DriveInfo]::new((Split-Path -Qualifier $env:GITHUB_WORKSPACE))
           if ($drive.AvailableFreeSpace -lt 10GB) { throw 'Not enough disk for native dependencies.' }
           $links = @(git submodule status --recursive)
@@ -110,7 +125,7 @@ jobs:
           New-Item -ItemType Directory -Force "$env:GITHUB_WORKSPACE\..\Libraries\win64" | Out-Null
 
       - name: Prepare optional DEV public trust pin
-        if: vars.BEYGRAM_OTA_DEV_ENABLED == 'true'
+        if: github.event_name == 'push' && vars.BEYGRAM_OTA_DEV_ENABLED == 'true'
         shell: pwsh
         env:
           BEYGRAM_OTA_DEV_PUBLIC_KEY_PEM: ${{ vars.BEYGRAM_OTA_DEV_PUBLIC_KEY_PEM }}
@@ -136,7 +151,13 @@ jobs:
         shell: pwsh
         run: .\beygram\build\build-windows.ps1 -Configuration Release -PrepareOnly
 
+      - name: Verify the OTA client with an isolated Windows profile and ephemeral signing key
+        if: github.event_name == 'pull_request'
+        shell: pwsh
+        run: .\beygram\build\verify-ota-windows.ps1
+
       - name: Build and package Windows x64
+        if: github.event_name == 'push'
         shell: pwsh
         env:
           BEYGRAM_API_ID: ${{ secrets.BEYGRAM_API_ID }}
@@ -144,6 +165,7 @@ jobs:
         run: .\beygram\build\build-windows.ps1 -Configuration Release -SkipDependencies -PortableOnly
 
       - name: Verify package and cold start with a fresh profile
+        if: github.event_name == 'push'
         shell: pwsh
         timeout-minutes: 4
         run: |
@@ -161,6 +183,7 @@ jobs:
           "$digest  BeyGram-win64-portable.zip" | Set-Content -LiteralPath 'dist\SHA256SUMS.txt' -Encoding ascii
 
       - name: Upload the verified package
+        if: github.event_name == 'push'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: BeyGram-Desktop-DEV-win64-${{ github.sha }}
