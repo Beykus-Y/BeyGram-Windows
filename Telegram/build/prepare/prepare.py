@@ -1979,7 +1979,7 @@ tlottieRevision = '92df98dc209bc39b1e567ec74a8c86a0af5239de'
 walletEngineRevision = 'e59e0d89d7ee90c388bf36e3334c5b276f396697'
 # serde 1.0.229 was withdrawn after this wallet-engine revision was pinned.
 # Retain its exact source and update only the dependency and lockfile entries.
-walletEngineSerdePatch = (pathlib.Path(scriptPath) / 'wallet-engine-serde.patch').as_posix()
+walletEngineSerdePatch = (pathlib.Path(scriptPath) / 'wallet-engine-serde.diff').as_posix()
 walletEngineSerdePatchHash = computeFileHash(walletEngineSerdePatch)
 stage('tlottie', """
 version: 4
