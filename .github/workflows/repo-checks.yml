@@ -35,7 +35,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           submodules: false
 
@@ -74,7 +74,7 @@ jobs:
       - name: Verify no Telegram release infrastructure remains in workflows
         run: |
           set -euo pipefail
-          if grep -RInE --exclude='repo-checks.yml' --exclude='windows.yml' 'secrets\.(MACOS_|NOTARY_|CANARY_|AZURE_|WINGET_|SM_)|azure/login|notarytool|signtool|telegramdesktop/tdesktop/actions' .github/workflows; then
+          if grep -RInE --exclude='repo-checks.yml' 'secrets\.(MACOS_|NOTARY_|CANARY_|AZURE_|WINGET_|SM_)|azure/login|notarytool|signtool|telegramdesktop/tdesktop/actions' .github/workflows; then
             echo "::error::a workflow references Telegram release infrastructure"
             exit 1
           fi
