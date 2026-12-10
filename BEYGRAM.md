@@ -1,26 +1,27 @@
 # BeyGram Desktop
 
-BeyGram Desktop is built on top of the official
-[Telegram Desktop](https://github.com/telegramdesktop/tdesktop) source code.
+BeyGram Desktop is an unofficial desktop client built on the official
+[Telegram Desktop](https://github.com/telegramdesktop/tdesktop) sources.
+Telegram remains the name of the service, the protocol and the infrastructure;
+BeyGram is not affiliated with Telegram.
 
-The repository history is the real Telegram Desktop history: the initial
-BeyGram branches are the upstream release commit plus a small number of
-BeyGram-specific infrastructure commits. There is no squashed import of the
-upstream sources.
+The repository history is the real Telegram Desktop history: the BeyGram
+branches are the upstream release commit plus a small number of BeyGram
+commits. There is no squashed import of the upstream sources.
 
-## Base
+## Versions
 
-| Item | Value |
-| --- | --- |
-| Upstream project | `telegramdesktop/tdesktop` |
-| Base release | `v7.5.1` |
-| Base commit | `ba156448df18114601c1ede75cfc7a654a553ed1` |
-| App version | `7.5.1` (`Telegram/build/version`) |
-| License | GPLv3 with OpenSSL exception (`LICENSE`, `LEGAL`) |
+| Item | Value | Where |
+| --- | --- | --- |
+| BeyGram Desktop version | `0.0.1.0` | `core/beygram.h`, `Telegram/build/version` |
+| Telegram Desktop base | `7.5.1` | `Telegram/build/version`, `core/version.h` |
+| Base commit | `ba156448df18114601c1ede75cfc7a654a553ed1` | git tag `v7.5.1` |
+| Protocol / settings version | `7005001` | `core/version.h` (`AppVersion`) |
 
-Telegram Desktop copyright notices and license files are kept unchanged. Any
-BeyGram-specific code added later stays under the same license unless a file
-says otherwise.
+The BeyGram version is what the user sees (About box, Windows file metadata,
+portable package name). `AppVersion` and `AppVersionStr` stay the upstream
+values because they are sent to the server and used by local settings
+compatibility checks. Technical diagnostics (`log.txt`) print both.
 
 ## Branches
 
@@ -32,7 +33,7 @@ says otherwise.
 | `feature/*` | Short-lived work branches, created from `DEV`. |
 | `fix/*` | Short-lived bug-fix branches, created from `DEV`. |
 
-`main` and `DEV` are protected against deletion and force pushes.
+`main`, `DEV` and `upstream` are protected against deletion and force pushes.
 
 ## Remotes
 
@@ -44,66 +45,168 @@ says otherwise.
 ## Updating from upstream
 
 Never rebase BeyGram branches onto upstream and never force-push `main`. Use a
-merge so the BeyGram infrastructure commits stay intact and no history is
-rewritten:
+merge so the BeyGram commits stay intact and no history is rewritten:
 
 ```bash
-# 1. Get the new upstream state and tags.
 git fetch upstream --tags
 
-# 2. Pick the newest stable (non-prerelease) tag, e.g. v7.5.0.
-#    Verify it on https://github.com/telegramdesktop/tdesktop/releases first.
+# newest stable (non-prerelease) tag, e.g. v7.5.0
 git switch upstream
 git merge --ff-only v7.5.0
 
-# 3. Bring it into the stable branch (merge commit keeps BeyGram commits).
 git switch main
 git merge --no-ff upstream -m "chore: update Telegram Desktop base to v7.5.0"
 
-# 4. Propagate to development.
 git switch DEV
 git merge --no-ff main
 
-# 5. Verify the base and push.
-git log -1 --format='%H %s' upstream
 git push origin upstream main DEV
 git submodule sync --recursive
 git submodule update --init --recursive
 ```
 
-After an upstream update, re-check the following before merging to `DEV`:
+After an update:
 
-* `.github/workflows` still contains only `repo-checks.yml` (upstream release
-  workflows must not be restored).
-* Submodule pointers from the upstream commit are kept; do not update
-  submodules to newer revisions as part of the merge.
-* `Telegram/build/version` matches the merged tag.
+* `.github/workflows` must still contain only BeyGram workflows
+  (`repo-checks.yml`, `windows.yml`); upstream release workflows must not be
+  restored.
+* Submodule pointers must match the upstream commit; do not bump submodules.
+* `Telegram/build/version` must keep `AppVersion*` on the merged upstream
+  values and only change `BeyGramBaseVersion`.
 
-## CI policy
+## Branding integration points
 
-All official Telegram Desktop workflows were removed because they depend on
-Telegram's private infrastructure: code signing certificates, Apple
-notarization credentials, Azure Key Vault, the canary bot token and WinGet
-publishing. Running them in this repository is not possible and not desired.
+Everything user-visible is derived from `core/version.h` and
+`core/beygram.h`. The full list of files BeyGram branding touches:
 
-The repository only runs `.github/workflows/repo-checks.yml`, which verifies
-licenses, submodule gitlinks and the absence of Telegram release
-infrastructure. Release builds are produced explicitly, out of band, following
-`docs/building-win.md`, `docs/building-linux.md` and `docs/building-mac.md`.
+| File | What it controls |
+| --- | --- |
+| `Telegram/SourceFiles/core/beygram.h` | BeyGram version, Windows AppUserModelID, project links |
+| `Telegram/SourceFiles/core/version.h` | `AppName`, `AppFile`, `AppId`, legacy data folder name |
+| `Telegram/SourceFiles/config.h` | fixed application GUID for single-instance names |
+| `Telegram/SourceFiles/core/launcher.cpp` | Qt application name, and so the QStandardPaths data folder |
+| `Telegram/SourceFiles/core/application.cpp` | URL scheme display names; automatic `tg://` registration is disabled |
+| `Telegram/SourceFiles/boxes/about_box.cpp` | About box title, versions, links, unofficial-client note |
+| `Telegram/SourceFiles/window/main_window.cpp` | window title fallback |
+| `Telegram/SourceFiles/window/window_main_menu.cpp` | main menu product name and link |
+| `Telegram/SourceFiles/window/window_saved_windows.cpp` | restored window titles |
+| `Telegram/SourceFiles/window/window_restore_shell.cpp` | restore placeholder title |
+| `Telegram/SourceFiles/window/notifications_manager_default.cpp` | notification title without a name |
+| `Telegram/SourceFiles/settings/sections/settings_notifications.cpp` | notification preview title |
+| `Telegram/SourceFiles/intro/intro_start.cpp` | login screen title |
+| `Telegram/SourceFiles/intro/intro.style` | login cover logo |
+| `Telegram/SourceFiles/api/api_authorizations.cpp` | device name for official API IDs (left as upstream) |
+| `Telegram/SourceFiles/platform/win/windows_app_user_model_id.cpp` | AppUserModelID, start menu shortcut names |
+| `Telegram/SourceFiles/platform/win/windows_toast_activator.h` | toast activator CLSID |
+| `Telegram/SourceFiles/platform/win/specific_win.cpp` | send-to/autorun shortcut descriptions |
+| `Telegram/SourceFiles/core/crash_report_window.cpp` | crash reporter title |
+| `Telegram/SourceFiles/core/external_control.cpp` | local control error texts |
+| `Telegram/Resources/langs/lang.strings` | user-visible product strings |
+| `Telegram/Resources/winrc/Telegram.rc` | Windows file metadata and icon |
+| `Telegram/Resources/winrc/Updater.rc` | updater file metadata |
+| `Telegram/Resources/art/*` | application icons, in-app logo, installer icon |
+| `Telegram/Resources/icons/intro*`, `tray_*` | login screen logo and tray icons |
+| `Telegram/build/setup.iss` | Windows installer metadata, folder and shortcut names |
+| `Telegram/CMakeLists.txt` | output executable name, macOS bundle identifier |
+
+The image assets are generated from the BeyGram Android artwork by
+`beygram/branding/generate_assets.py`; do not hand-edit them.
+
+## Isolation from Telegram Desktop
+
+| Area | BeyGram value |
+| --- | --- |
+| Executable | `BeyGram.exe` |
+| Data folder | `%APPDATA%\BeyGram Desktop` |
+| QStandardPaths folder | `%APPDATA%\BeyGramDesktop` |
+| Installer AppId | `{D8BC1A0E-3993-456E-8DC0-F5D891C562E6}` |
+| AppUserModelID | `BeyGram.BeyGramDesktop` |
+| Single-instance GUID | `{D8BC1A0E-3993-456E-8DC0-F5D891C562E6}` |
+| Toast activator CLSID | `2C7B0E64-7E69-4B4B-9C43-1F3B7B2B5D0A` |
+| Start menu / desktop shortcuts | `BeyGram.lnk` in `BeyGram Desktop` |
+| `tg://` registration | not registered automatically; remains with the official client |
+| Updater | disabled at compile time with `DESKTOP_APP_DISABLE_AUTOUPDATE=ON` |
+| Crash reports | local dumps in `tdata\dumps`, same as upstream; no upload |
+
+Because the executable path, data folder and GUID differ, the two clients use
+different lock files and different local IPC server names and can run at the
+same time. BeyGram never reads or imports Telegram Desktop data: the legacy
+migration folder was renamed to `BeyGram Desktop (Legacy)`.
+
+## Telegram API credentials
+
+The build requires `api_id` / `api_hash`. BeyGram does not ship or use the
+official client credentials.
+
+* Owner action: create an application at <https://my.telegram.org/apps> and
+  keep the pair out of git.
+* Local build: `$env:BEYGRAM_API_ID` / `$env:BEYGRAM_API_HASH`, or
+  `-ApiId` / `-ApiHash`.
+* CI: repository secrets `BEYGRAM_API_ID` and `BEYGRAM_API_HASH`.
+* Test builds may use the documented Telegram test credentials with
+  `-UseTestCredentials` (`17349` / `344583e45741c457fe1862106095a5eb`); they are
+  rate limited and must never be shipped.
 
 ## Building
 
-Build instructions are upstream and unchanged:
+Upstream instructions stay valid: `docs/building-win.md`,
+`docs/building-linux.md`, `docs/building-mac.md`.
 
-* Windows: [`docs/building-win.md`](docs/building-win.md)
-* Linux: [`docs/building-linux.md`](docs/building-linux.md)
-* macOS: [`docs/building-mac.md`](docs/building-mac.md)
+Windows x64 uses Visual Studio 2026, MSVC 14.44 and SDK 26100.
+With the upstream dependency layout, launch this from the checkout:
 
-Submodules are required for every platform:
-
-```bash
-git submodule update --init --recursive
+```powershell
+.\beygram\build\build-windows.ps1 -Configuration Release -PortableOnly
 ```
 
-Building requires your own Telegram API credentials (`api_id` / `api_hash`);
-they are not stored in the repository.
+The script compiles BeyGram.exe and the v7.5.1 widget helper, then produces
+dist/BeyGram-win64-portable.zip. Extract it into an empty folder and run
+BeyGram.exe. It does not import Telegram Desktop data or use Telegram's
+updater.
+
+On a push to DEV, GitHub Actions builds the exact SHA, checks the ZIP, and
+cold-starts it with a new profile and no account. A successful upload is
+published as desktop-dev-<run number> with SHA256SUMS.txt. The Windows build
+requires repository secrets BEYGRAM_API_ID and BEYGRAM_API_HASH. A missing
+secret fails the build; the public test credentials are not used in CI.
+
+The GitHub OTA client remains off in manual packages. Set the repository
+variable BEYGRAM_OTA_DEV_ENABLED=true only after the client is merged and
+its update/rollback path passes Windows verification. The build receives the
+owner-provisioned RSA 3072 SPKI PEM via BEYGRAM_OTA_DEV_PUBLIC_KEY_PEM
+(repository variable); only the release job receives the matching private key
+from BEYGRAM_OTA_DEV_PRIVATE_KEY_PEM (repository secret). A missing or
+mismatched key fails publication; no unsigned manifest is published.
+
+## Licenses
+
+Telegram Desktop copyright notices and license files are kept unchanged
+(`LICENSE`, `LEGAL`, GPLv3 with OpenSSL exception). BeyGram additions are
+licensed the same way.
+
+## Not part of this stage
+
+BG Mix, BG Beat, BG Rhythm, BG Wave, BG Canvas, BG Lyrics, Yandex Music,
+Liquid Glass, a global interface redesign and a BeyGram updater are not
+implemented here. `BEYGRAM.md` is the place to describe them when they land.
+## Known gaps
+
+* Cloud language packs still carry official "Telegram Desktop" self-references
+  for languages other than English (the built-in base language). A BeyGram
+  language overlay is a separate follow-up.
+* Linux and macOS identifiers (desktop file id, bundle id, icons) are renamed
+  consistently with the sources, but the first pipeline targets only Windows x64.
+* The updater is disabled, not replaced. A BeyGram updater is a separate task.
+### Non-English Visual Studio
+
+`ffmpeg`'s `configure` detects MSVC by an English compiler banner (`grep -q
+^Microsoft`). With a localized Visual Studio the banner starts with a
+translated word, the detection falls back to a GCC-like command line and the
+stage fails with "C compiler test failed". The build environment used here
+applies this to the ffmpeg checkout before its stage:
+
+```bash
+sed -i "s/^Microsoft/Microsoft/g" configure
+```
+
+An English Visual Studio language pack avoids the workaround.

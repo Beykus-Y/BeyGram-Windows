@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/crash_reports.h"
 #include "core/launcher.h"
 #include "core/update_channel.h"
+#include "core/beygram.h"
 #include "core/version.h"
 #include "mtproto/facade.h"
 #include "platform/platform_specific.h"
@@ -438,6 +439,9 @@ void start() {
 		).arg(Logs::b(cInstallBetaVersion())
 		).arg(canary
 		).arg(Logs::b(DebugEnabled())));
+	LOG(("BeyGram Desktop: %1, Telegram Desktop base: %2"
+		).arg(QString(BeyGram::kVersion.utf16())
+		).arg(QString(BeyGram::kBaseVersion.utf16())));
 	LOG(("Executable dir: %1, name: %2").arg(cExeDir(), cExeName()));
 	LOG(("Initial working dir: %1").arg(launcher.initialWorkingDir()));
 	LOG(("Working dir: %1").arg(cWorkingDir()));

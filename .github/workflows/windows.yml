@@ -1,0 +1,188 @@
+name: BeyGram Desktop Windows DEV
+
+on:
+  push:
+    branches: [DEV]
+
+concurrency:
+  group: desktop-win64-dev
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.repository == 'Beykus-Y/BeyGram-Windows'
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 360
+    steps:
+      - name: Checkout exact DEV source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Check production API credentials before dependency preparation
+        shell: pwsh
+        env:
+          BEYGRAM_API_ID: ${{ secrets.BEYGRAM_API_ID }}
+          BEYGRAM_API_HASH: ${{ secrets.BEYGRAM_API_HASH }}
+        run: |
+          if ($env:BEYGRAM_API_ID -cnotmatch '^[1-9]\d{0,9}$' -or
+              $env:BEYGRAM_API_HASH -cnotmatch '^[0-9a-fA-F]{32}$') {
+            throw 'Add valid BEYGRAM_API_ID and BEYGRAM_API_HASH repository secrets before building.'
+          }
+
+      - name: Verify source and build prerequisites
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD) -cne $env:GITHUB_SHA) { throw 'Unexpected source SHA.' }
+          $drive = [IO.DriveInfo]::new((Split-Path -Qualifier $env:GITHUB_WORKSPACE))
+          if ($drive.AvailableFreeSpace -lt 10GB) { throw 'Not enough disk for native dependencies.' }
+          $links = @(git submodule status --recursive)
+          if ($LASTEXITCODE -ne 0 -or -not $links.Count) { throw 'Missing recursive Git submodules.' }
+          # These two upstream conformance suites are deliberately update=none.
+          $testOnly = @(
+            '-d53ebc8b1931d9f1541e43d59650776e4b766248 Telegram/ThirdParty/nova-safe/tests/test262'
+            '-5ef1e5723be95296f36afb0386676fed0205869c Telegram/ThirdParty/widget-sandbox/packages/ios/Sources/CQuickJS/quickjs/test262'
+          )
+          $badLinks = @($links | Where-Object { $_ -cmatch '^[-+U]' -and $_ -cnotin $testOnly })
+          if ($badLinks.Count) { throw "Unexpected Git submodule state: $($badLinks -join '; ')" }
+          New-Item -ItemType Directory -Force "$env:GITHUB_WORKSPACE\..\ThirdParty" | Out-Null
+          New-Item -ItemType Directory -Force "$env:GITHUB_WORKSPACE\..\Libraries\win64" | Out-Null
+
+      - name: Prepare optional DEV public trust pin
+        if: vars.BEYGRAM_OTA_DEV_ENABLED == 'true'
+        shell: pwsh
+        env:
+          BEYGRAM_OTA_DEV_PUBLIC_KEY_PEM: ${{ vars.BEYGRAM_OTA_DEV_PUBLIC_KEY_PEM }}
+        run: |
+          if ($env:BEYGRAM_OTA_DEV_PUBLIC_KEY_PEM -cnotmatch '^-----BEGIN PUBLIC KEY-----') {
+            throw 'The DEV OTA trust pin must be an owner-provisioned SPKI public key.'
+          }
+          $key = Join-Path $env:RUNNER_TEMP 'beygram-dev-public.pem'
+          Set-Content -LiteralPath $key -Value $env:BEYGRAM_OTA_DEV_PUBLIC_KEY_PEM -Encoding ascii
+          "BEYGRAM_OTA_PUBLIC_KEY_FILE=$key" >> $env:GITHUB_ENV
+          "BEYGRAM_OTA_BUILD=$env:GITHUB_RUN_NUMBER" >> $env:GITHUB_ENV
+          'BEYGRAM_OTA_CHANNEL=dev' >> $env:GITHUB_ENV
+
+      - name: Restore dependency cache
+        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: |
+            ${{ github.workspace }}/../ThirdParty
+            ${{ github.workspace }}/../Libraries/win64
+          key: beygram-win64-vs2026-1444-26100-${{ hashFiles('Telegram/build/prepare/prepare.py', 'Telegram/build/qt_version.py', '.gitmodules') }}
+
+      - name: Prepare dependencies without API credentials
+        shell: pwsh
+        run: .\beygram\build\build-windows.ps1 -Configuration Release -PrepareOnly
+
+      - name: Build and package Windows x64
+        shell: pwsh
+        env:
+          BEYGRAM_API_ID: ${{ secrets.BEYGRAM_API_ID }}
+          BEYGRAM_API_HASH: ${{ secrets.BEYGRAM_API_HASH }}
+        run: .\beygram\build\build-windows.ps1 -Configuration Release -SkipDependencies -PortableOnly
+
+      - name: Verify package and cold start with a fresh profile
+        shell: pwsh
+        timeout-minutes: 4
+        run: |
+          $zip = (Resolve-Path 'dist\BeyGram-win64-portable.zip').Path
+          $digest = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          python beygram/build/desktop-release.py $zip $env:GITHUB_SHA $env:GITHUB_RUN_NUMBER
+          if ($LASTEXITCODE -ne 0) { throw 'Portable package verification failed.' }
+          $unpacked = Join-Path $env:RUNNER_TEMP ('beygram-cold-' + [Guid]::NewGuid())
+          Expand-Archive -LiteralPath $zip -DestinationPath $unpacked
+          try {
+            .\beygram\build\smoke-test.ps1 -Exe (Join-Path $unpacked 'BeyGram.exe') -StartupSeconds 100
+          } finally {
+            Remove-Item -LiteralPath $unpacked -Recurse -Force
+          }
+          "$digest  BeyGram-win64-portable.zip" | Set-Content -LiteralPath 'dist\SHA256SUMS.txt' -Encoding ascii
+
+      - name: Upload the verified package
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: BeyGram-Desktop-DEV-win64-${{ github.sha }}
+          path: |
+            dist/BeyGram-win64-portable.zip
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    needs: build
+    if: github.repository == 'Beykus-Y/BeyGram-Windows' && github.ref == 'refs/heads/DEV'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout the verified source metadata
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Download the exact build artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: BeyGram-Desktop-DEV-win64-${{ github.sha }}
+          path: portable
+
+      - name: Verify the transferred package and prepare release metadata
+        env:
+          BEYGRAM_OTA_DEV_ENABLED: ${{ vars.BEYGRAM_OTA_DEV_ENABLED }}
+        run: |
+          set -euo pipefail
+          (cd portable; sha256sum --strict -c SHA256SUMS.txt)
+          if [[ "$BEYGRAM_OTA_DEV_ENABLED" == true ]]; then
+            python3 beygram/build/desktop-release.py portable/BeyGram-win64-portable.zip \
+              "$GITHUB_SHA" "$GITHUB_RUN_NUMBER" --manifest portable/BeyGram-win64-update.json
+          else
+            python3 beygram/build/desktop-release.py portable/BeyGram-win64-portable.zip \
+              "$GITHUB_SHA" "$GITHUB_RUN_NUMBER"
+          fi
+
+      - name: Sign the DEV OTA manifest
+        if: vars.BEYGRAM_OTA_DEV_ENABLED == 'true'
+        env:
+          BEYGRAM_OTA_DEV_PRIVATE_KEY_PEM: ${{ secrets.BEYGRAM_OTA_DEV_PRIVATE_KEY_PEM }}
+          BEYGRAM_OTA_DEV_PUBLIC_KEY_PEM: ${{ vars.BEYGRAM_OTA_DEV_PUBLIC_KEY_PEM }}
+        run: |
+          set -euo pipefail
+          umask 077
+          keys="$(mktemp -d "$RUNNER_TEMP/beygram-ota.XXXXXX")"
+          trap 'rm -rf -- "$keys"' EXIT
+          printf '%s\n' "$BEYGRAM_OTA_DEV_PRIVATE_KEY_PEM" > "$keys/private.pem"
+          printf '%s\n' "$BEYGRAM_OTA_DEV_PUBLIC_KEY_PEM" > "$keys/public.pem"
+          openssl rsa -in "$keys/private.pem" -check -noout
+          openssl pkey -pubin -in "$keys/public.pem" -outform DER -out "$keys/expected.der"
+          openssl pkey -in "$keys/private.pem" -pubout -outform DER -out "$keys/actual.der"
+          cmp "$keys/actual.der" "$keys/expected.der"
+          manifest=portable/BeyGram-win64-update.json
+          openssl dgst -sha256 -sign "$keys/private.pem" -out "$manifest.sig" "$manifest"
+          openssl dgst -sha256 -verify "$keys/public.pem" -signature "$manifest.sig" "$manifest"
+
+      - name: Publish immutable DEV prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEYGRAM_OTA_DEV_ENABLED: ${{ vars.BEYGRAM_OTA_DEV_ENABLED }}
+        run: |
+          set -euo pipefail
+          tag="desktop-dev-$GITHUB_RUN_NUMBER"
+          assets=(portable/BeyGram-win64-portable.zip portable/SHA256SUMS.txt)
+          if [[ "$BEYGRAM_OTA_DEV_ENABLED" == true ]]; then
+            assets+=(portable/BeyGram-win64-update.json portable/BeyGram-win64-update.json.sig)
+            status='Includes the signed DEV OTA manifest.'
+          else
+            status='Manual installation only. Automatic updates are not active in this package.'
+          fi
+          gh release create "$tag" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "BeyGram Desktop DEV $GITHUB_RUN_NUMBER (Windows x64)" \
+            --prerelease --latest=false \
+            --notes "Windows x64 portable package. Source: $GITHUB_SHA. Cold startup verified by Windows CI. $status"

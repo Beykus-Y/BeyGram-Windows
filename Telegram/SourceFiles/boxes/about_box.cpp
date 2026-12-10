@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/platform/base_platform_info.h"
 #include "core/application.h"
+#include "core/beygram.h"
 #include "core/file_utilities.h"
 #include "core/update_channel.h"
 #include "core/update_checker.h"
@@ -52,7 +53,7 @@ rpl::producer<TextWithEntities> Text2() {
 		lt_github_link,
 		rpl::single(tr::link(
 			"GitHub",
-			"https://github.com/telegramdesktop/tdesktop")),
+			"https://github.com/Beykus-Y/BeyGram-Windows")),
 		tr::marked);
 }
 
@@ -66,7 +67,7 @@ rpl::producer<TextWithEntities> Text3() {
 } // namespace
 
 void AboutBox(not_null<Ui::GenericBox*> box) {
-	box->setTitle(u"Telegram Desktop"_q);
+	box->setTitle(AppName.utf16());
 
 	auto layout = box->verticalLayout();
 
@@ -111,7 +112,7 @@ void AboutBox(not_null<Ui::GenericBox*> box) {
 					"version of Telegram Desktop was copied "
 					"to the clipboard."));
 		} else {
-			File::OpenUrl(Core::App().changelogLink());
+			File::OpenUrl(QString(BeyGram::kProjectUrl.utf16()));
 		}
 	});
 
@@ -126,6 +127,7 @@ void AboutBox(not_null<Ui::GenericBox*> box) {
 	};
 
 	addText(Text1());
+	addText(tr::lng_about_beygram(tr::marked));
 	addText(Text2());
 	addText(Text3());
 
@@ -154,7 +156,11 @@ QString telegramFaqLink() {
 namespace {
 
 [[nodiscard]] QString CurrentVersionText(bool withCommit) {
-	auto result = QString::fromLatin1(AppVersionStr);
+	auto result = QString(BeyGram::kVersion.utf16())
+		+ u" \u00B7 "_q
+		+ QString(BeyGram::kBaseName.utf16())
+		+ u" "_q
+		+ QString(BeyGram::kBaseVersion.utf16());
 	if (Core::BuildIsCanary) {
 		result += Core::CanaryVersionSuffix();
 	} else if (cAlphaVersion()) {

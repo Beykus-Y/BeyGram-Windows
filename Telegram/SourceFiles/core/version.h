@@ -9,6 +9,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/const_string.h"
 
+#include "core/beygram.h"
+
 #define TDESKTOP_REQUESTED_ALPHA_VERSION (0ULL)
 
 #ifdef TDESKTOP_ALLOW_CLOSED_ALPHA
@@ -18,10 +20,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #endif // TDESKTOP_ALLOW_CLOSED_ALPHA
 
 // used in Updater.cpp and Setup.iss for Windows
-constexpr auto AppId = "{53F49750-6209-4FBF-9CA8-7A333C87D1ED}"_cs;
-constexpr auto AppNameOld = "Telegram Win (Unofficial)"_cs;
-constexpr auto AppName = "Telegram Desktop"_cs;
-constexpr auto AppFile = "Telegram"_cs;
+constexpr auto AppId = "{D8BC1A0E-3993-456E-8DC0-F5D891C562E6}"_cs;
+constexpr auto AppNameOld = "BeyGram Desktop (Legacy)"_cs;
+constexpr auto AppName = "BeyGram Desktop"_cs;
+constexpr auto AppFile = "BeyGram"_cs;
+
+// Technical version of the Telegram Desktop base. It is what the app reports
+// to the server and what local settings compatibility checks use, so it stays
+// the upstream value even though BeyGram has its own display version.
 constexpr auto AppVersion = 7005001;
 constexpr auto AppVersionStr = "7.5.1";
 constexpr auto AppBetaVersion = false;
