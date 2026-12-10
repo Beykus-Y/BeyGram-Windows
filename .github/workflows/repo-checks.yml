@@ -35,7 +35,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           submodules: false
 
@@ -64,12 +64,12 @@ jobs:
       - name: Verify only BeyGram workflows exist
         run: |
           set -euo pipefail
-          unexpected="$(find .github/workflows -type f ! -name 'repo-checks.yml')"
+          unexpected="$(find .github/workflows -type f ! -name 'repo-checks.yml' ! -name 'windows.yml')"
           if [ -n "$unexpected" ]; then
             echo "::error::unexpected workflow files: $unexpected"
             exit 1
           fi
-          echo "Only repo-checks.yml is present."
+          echo "Only BeyGram workflows are present."
 
       - name: Verify no Telegram release infrastructure remains in workflows
         run: |
@@ -79,6 +79,19 @@ jobs:
             exit 1
           fi
           echo "No Telegram release infrastructure referenced."
+
+      - name: Verify Desktop release envelope
+        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s beygram/build -p 'test_desktop_release.py'
+
+      - name: Parse PowerShell build and smoke scripts
+        shell: pwsh
+        run: |
+          foreach ($script in @('beygram/build/build-windows.ps1', 'beygram/build/smoke-test.ps1')) {
+            $errors = $null
+            $tokens = $null
+            [void][Management.Automation.Language.Parser]::ParseFile((Resolve-Path $script).Path, [ref]$tokens, [ref]$errors)
+            if ($errors.Count) { throw "PowerShell parse errors in ${script}: $errors" }
+          }
 
       - name: Report base version
         run: |

@@ -56,8 +56,13 @@ The original executable stays present as the bootstrap; stale cached versions
 are not silently deleted. Initial releases should keep rollout to DEV and
 watch cache size until a safe retention policy is added.
 
-Build and run test_beygram_ota_contract and test_beygram_ota_archive with
-TDESKTOP_BUILD_UPDATE_TESTS=ON on Windows.
+The Windows PR workflow runs test_beygram_ota_contract and
+test_beygram_ota_archive with TDESKTOP_BUILD_UPDATE_TESTS=ON, followed by
+two authenticated versions in an offline non-admin profile on the disposable
+GitHub runner. It generates an ephemeral key and publishes no artifacts. The
+smoke seeds the already downloaded package locally on purpose; it checks the
+real client's signature rejection, safe installation and restart, not live
+CDN connectivity. No purpose-built runtime network override is present.
 For deferred rollout acceptance, use two signed numbered DEV builds with the
 same test pin in an isolated Windows runner profile and no real Telegram
 account. Verify cold launch, preserved profile marker, successful handoff,
