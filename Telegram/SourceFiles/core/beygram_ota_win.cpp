@@ -16,7 +16,6 @@ See LICENSE and LEGAL for licensing information.
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
-#include <QtCore/QProcess>
 #include <QtCore/QSaveFile>
 #include <QtCore/QStandardPaths>
 #include <QtCore/QStorageInfo>
@@ -51,6 +50,18 @@ constexpr qint64 kMaxEnvelope = kMaxArchive + kMaxManifest + kMaxSignature + kHe
 QString LaunchExecutable;
 QString LaunchWorkDir;
 
+bool NormalPrivilege() {
+	HANDLE token = nullptr;
+	if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) {
+		return false;
+	}
+	TOKEN_ELEVATION elevation{};
+	DWORD size = sizeof(elevation);
+	const auto known = GetTokenInformation(token, TokenElevation, &elevation, size, &size);
+	CloseHandle(token);
+	return known && !elevation.TokenIsElevated;
+}
+
 QString Channel() {
 	return QString::fromLatin1(kChannel);
 }
@@ -61,10 +72,10 @@ bool Eligible() {
 	const auto standardLaunch = arguments.size() == 1
 		|| (arguments.size() == 3 && arguments[1] == QStringLiteral("-workdir")
 			&& QDir(arguments[2]).canonicalPath() == data);
-	return kBuild > 0 && *kPublicKey && IsChannel(Channel())
+	return kBuild > 0 && *kPublicKey && Channel() == QStringLiteral("dev") && NormalPrivilege()
 		&& Core::UpdaterDisabled() && !cNoStartUpdate() && !cManyInstance()
 		&& cExeName().compare(QString::fromLatin1(kExe), Qt::CaseInsensitive) == 0
-		&& standardLaunch && !data.isEmpty()
+		&& standardLaunch && QFileInfo(data).fileName() == QStringLiteral("BeyGram Desktop")
 		&& QDir(cWorkingDir()).canonicalPath() == data;
 }
 
@@ -373,11 +384,21 @@ Startup PrepareStagedLaunch() {
 }
 
 void LaunchPreparedAfterShutdown() {
-	if (LaunchExecutable.isEmpty()
-			|| QProcess::startDetached(
-				LaunchExecutable,
-				{QStringLiteral("-workdir"), LaunchWorkDir},
-				QFileInfo(LaunchExecutable).absolutePath())) {
+	if (LaunchExecutable.isEmpty()) {
+		return;
+	}
+	const auto executable = QDir::toNativeSeparators(LaunchExecutable).toStdWString();
+	const auto directory = QDir::toNativeSeparators(QFileInfo(LaunchExecutable).absolutePath()).toStdWString();
+	const auto profile = QDir::toNativeSeparators(LaunchWorkDir).toStdWString();
+	auto command = L"\"" + executable + L"\" -workdir \"" + profile + L"\"";
+	STARTUPINFOW startup{};
+	startup.cb = sizeof(startup);
+	PROCESS_INFORMATION process{};
+	if (NormalPrivilege() && CreateProcessW(
+			executable.c_str(), command.data(), nullptr, nullptr, FALSE, 0,
+			nullptr, directory.c_str(), &startup, &process)) {
+		CloseHandle(process.hThread);
+		CloseHandle(process.hProcess);
 		return;
 	}
 	// The package or parent app may still be recoverable. Do not silently run an older

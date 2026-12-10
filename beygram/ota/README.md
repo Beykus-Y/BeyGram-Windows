@@ -5,13 +5,15 @@ and profile. Ordinary builds do not check for OTA. The branded Windows Release
 with the four OTA settings below downloads a candidate in the background and
 starts the validated version on the next ordinary start. It never replaces a
 running executable or alters the install directory. Portable/custom profiles,
-special command lines, and store builds do not activate OTA.
+special command lines, elevated processes, other app profile names, and store
+builds do not activate OTA.
 
 ## Release contract
 
 Publish to Beykus-Y/BeyGram-Windows only, with prerelease tags
 desktop-dev-<run_number> or non-prerelease desktop-stable-<run_number>. Stable
-publication is not part of this change. Tag number and compilable build number
+activation is deliberately rejected by CMake and the client in this PR. It
+requires a separate profile or an explicitly designed migration policy. Tag number and compilable build number
 must match. Release assets:
 
 - BeyGram-win64-portable.zip: the full package, with BeyGram.exe at the root and
@@ -54,7 +56,8 @@ The original executable stays present as the bootstrap; stale cached versions
 are not silently deleted. Initial releases should keep rollout to DEV and
 watch cache size until a safe retention policy is added.
 
-Build and run test_beygram_ota_contract with TDESKTOP_BUILD_UPDATE_TESTS=ON.
+Build and run test_beygram_ota_contract and test_beygram_ota_archive with
+TDESKTOP_BUILD_UPDATE_TESTS=ON on Windows.
 For deferred rollout acceptance, use two signed numbered DEV builds with the
 same test pin in an isolated Windows runner profile and no real Telegram
 account. Verify cold launch, preserved profile marker, successful handoff,

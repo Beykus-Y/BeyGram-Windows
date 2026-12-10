@@ -8,7 +8,10 @@ See LICENSE and LEGAL for licensing information.
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
 #include <QtCore/QTextStream>
+#include <cstdio>
+#include <initializer_list>
 #include <memory>
+#include <utility>
 #include <openssl/evp.h>
 #include <openssl/pem.h>
 #include <openssl/rsa.h>
