@@ -8,6 +8,7 @@ on:
     paths:
       - '.github/workflows/windows.yml'
       - 'Telegram/build/prepare/**'
+      - 'cmake'
 
 concurrency:
   group: desktop-win64-dev-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
@@ -28,6 +29,19 @@ jobs:
         with:
           submodules: false
           persist-credentials: false
+
+      - name: Initialize the pinned CMake helpers needed by prepare.py
+        shell: pwsh
+        run: |
+          # Stage registration hashes the ANGLE rules even in a jom/OpenSSL-only run.
+          git submodule update --init --depth 1 -- cmake
+          if ($LASTEXITCODE -ne 0) { throw 'Could not initialize the CMake helpers gitlink.' }
+          $expected = ((git ls-tree HEAD -- cmake) -split '\s+')[2]
+          $actual = git -C cmake rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $actual -cne $expected -or
+              -not (Test-Path -LiteralPath 'cmake/external/angle/qt.cmake' -PathType Leaf)) {
+            throw 'The pinned CMake preparation inputs are missing.'
+          }
 
       - name: Locate pinned toolchain and initialize fresh dependency directories
         shell: pwsh
