@@ -94,7 +94,17 @@ function Invoke-InVsEnvironment {
 
 if (-not $SkipDependencies) {
     $profile = if ($Configuration -eq 'Debug') { 'skip-release silent' } else { 'silent' }
-    Invoke-InVsEnvironment 'Prepare native dependencies' ('call "{0}\Telegram\build\prepare\win.bat" {1}' -f $repo, $profile)
+    $previousDumpSyms = $env:SKIP_DUMPSYMS
+    try {
+        # The portable CI package uses the Breakpad client libraries, not its
+        # developer symbol converter, which needs an additional legacy ATL kit.
+        if ($env:GITHUB_ACTIONS -ceq 'true') {
+            $env:SKIP_DUMPSYMS = '1'
+        }
+        Invoke-InVsEnvironment 'Prepare native dependencies' ('call "{0}\Telegram\build\prepare\win.bat" {1}' -f $repo, $profile)
+    } finally {
+        $env:SKIP_DUMPSYMS = $previousDumpSyms
+    }
 }
 if (-not (Test-Path (Join-Path $qtDir 'lib\cmake\Qt6'))) {
     throw "Prepared Qt $qtVersion is missing at $qtDir."
