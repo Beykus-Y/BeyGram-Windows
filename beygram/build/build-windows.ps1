@@ -22,7 +22,9 @@ param(
 
     [switch]$SkipDependencies,
     [switch]$SkipPackage,
-    [switch]$Fresh
+    [switch]$Fresh,
+    [switch]$PortableOnly,
+    [switch]$PrepareOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -35,11 +37,14 @@ $version = (Select-String -Path $versionFile -Pattern '^BeyGramVersion\s+(.+)$')
 $qtVersion = '6.12.0'
 $env:QT = $qtVersion
 
+if ($UseTestCredentials -and $env:GITHUB_ACTIONS -eq 'true') {
+    throw 'Test credentials cannot be used in a distributable CI build.'
+}
 if ($UseTestCredentials) {
     $ApiId = '17349'
     $ApiHash = '344583e45741c457fe1862106095a5eb'
 }
-if (-not $ApiId -or -not $ApiHash) {
+if (-not $PrepareOnly -and ($ApiId -cnotmatch '^[1-9]\d{0,9}$' -or $ApiHash -cnotmatch '^[0-9a-fA-F]{32}$')) {
     throw 'Telegram API credentials are missing. Pass -ApiId/-ApiHash, set BEYGRAM_API_ID/BEYGRAM_API_HASH, or use -UseTestCredentials for a local test build.'
 }
 
@@ -47,7 +52,7 @@ $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer
 if (-not (Test-Path $vswhere)) {
     throw "vswhere.exe was not found; Visual Studio is required."
 }
-$vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+$vsPath = & $vswhere -latest -products "*" -version "[18.0,19.0)" -requires Microsoft.VisualStudio.Component.Windows11SDK.26100 -property installationPath
 if (-not $vsPath) {
     throw 'Visual Studio with the C++ x64 toolset was not found.'
 }
@@ -56,88 +61,74 @@ if (-not (Test-Path $vcvars)) {
     throw "vcvars64.bat was not found in $vsPath"
 }
 
-$ninja = (Get-Command ninja.exe -ErrorAction SilentlyContinue).Source
-if (-not $ninja) {
-    $candidate = Join-Path $vsPath 'Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja\ninja.exe'
-    if (Test-Path $candidate) {
-        $ninja = $candidate
-    }
-}
-if (-not $ninja) {
-    $candidate = & python -c "import ninja, os; print(os.path.join(ninja.BIN_DIR, 'ninja.exe'))" 2>$null
-    if ($candidate -and (Test-Path $candidate)) {
-        $ninja = $candidate
-    }
-}
-
 $qtDir = Join-Path $buildPath "Libraries\win64\Qt-$qtVersion"
-if (-not (Test-Path (Join-Path $qtDir 'lib\cmake\Qt6'))) {
-    throw "Qt $qtVersion was not found at $qtDir. Run Telegram\build\prepare\win.bat first."
-}
-
-$cmake = (Get-Command cmake.exe -ErrorAction SilentlyContinue).Source
-if (-not $cmake) {
-    $candidate = Join-Path $vsPath 'Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe'
-    if (Test-Path $candidate) {
-        $cmake = $candidate
-    }
-}
-if (-not $cmake) {
-    $candidate = & python -c "import cmake, os; print(os.path.join(cmake.CMAKE_BIN_DIR, 'cmake.exe'))" 2>$null
-    if ($candidate -and (Test-Path $candidate)) {
-        $cmake = $candidate
-    }
-}
-if (-not $cmake) {
-    throw 'cmake.exe was not found in PATH, Visual Studio or the cmake pip package.'
-}
+$cmake = (Get-Command cmake.exe -ErrorAction Stop).Source
 
 function Invoke-InVsEnvironment {
-    param([string]$Command)
+    param([string]$Stage, [string]$Command, [switch]$SuppressOutput)
     $script = Join-Path ([System.IO.Path]::GetTempPath()) ("beygram-build-" + [guid]::NewGuid().ToString('N') + ".cmd")
+    $quote = [char]34
     $lines = @(
         '@echo off',
-        "call `"$vcvars`" -vcvars_ver=14.44 >nul 2>&1",
-        "if errorlevel 1 call `"$vcvars`" >nul",
+        ('call {0}{1}{0} -vcvars_ver=14.44 10.0.26100.0 || exit /b 1' -f $quote, $vcvars),
+        'if not "%VCToolsVersion:~0,5%"=="14.44" exit /b 1',
+        'if not "%WindowsSDKVersion:~0,12%"=="10.0.26100.0" exit /b 1',
         $Command,
         'exit /b %errorlevel%'
     )
-    Set-Content -Path $script -Value $lines -Encoding ASCII
-    Write-Host "> $Command"
-    & cmd.exe /d /c $script
-    $code = $LASTEXITCODE
-    Remove-Item $script -Force
-    if ($code -ne 0) {
-        throw "Command failed with exit code ${code}: $Command"
+    try {
+        Set-Content -LiteralPath $script -Value $lines -Encoding ASCII
+        Write-Host $Stage
+        # The upstream configure wrapper can print the API arguments on failure.
+        if ($SuppressOutput) {
+            & cmd.exe /d /c $script 2>&1 | ForEach-Object {
+                ("$_").Replace($ApiId, '[api id]').Replace($ApiHash, '[api hash]') | Write-Host
+            }
+        }
+        else { & cmd.exe /d /c $script }
+        if ($LASTEXITCODE -ne 0) { throw "$Stage failed (exit $LASTEXITCODE)." }
+    } finally {
+        Remove-Item -LiteralPath $script -Force -ErrorAction SilentlyContinue
     }
 }
 
 if (-not $SkipDependencies) {
-    Write-Host 'Preparing third-party dependencies (this takes a while)...'
-    Invoke-InVsEnvironment "cd /d `"$repo`" && python Telegram\build\prepare\prepare.py silent"
+    $profile = if ($Configuration -eq 'Debug') { 'skip-release silent' } else { 'silent' }
+    Invoke-InVsEnvironment 'Prepare native dependencies' ('call "{0}\Telegram\build\prepare\win.bat" {1}' -f $repo, $profile)
+}
+if (-not (Test-Path (Join-Path $qtDir 'lib\cmake\Qt6'))) {
+    throw "Prepared Qt $qtVersion is missing at $qtDir."
+}
+if ($PrepareOnly) { return }
+if ($Fresh -and (Test-Path -LiteralPath $out)) {
+    Remove-Item -Recurse -Force -LiteralPath $out
 }
 
-if ($Fresh -and (Test-Path $out)) {
-    Write-Host "Removing $out"
-    Remove-Item -Recurse -Force $out
+$oldId, $oldHash, $oldOtaVersion = $env:BEYGRAM_API_ID, $env:BEYGRAM_API_HASH, $env:BEYGRAM_OTA_VERSION
+try {
+    $env:BEYGRAM_API_ID = $ApiId
+    $env:BEYGRAM_API_HASH = $ApiHash
+    $ota = '-D BEYGRAM_OTA_BUILD=0 -D BEYGRAM_OTA_CHANNEL= -D BEYGRAM_OTA_VERSION= -D BEYGRAM_OTA_PUBLIC_KEY_FILE='
+    if ($env:BEYGRAM_OTA_CHANNEL) {
+        if ($env:BEYGRAM_OTA_CHANNEL -cne 'dev' -or $env:BEYGRAM_OTA_BUILD -cnotmatch '^[1-9]\d{0,14}$' -or
+            -not (Test-Path -LiteralPath $env:BEYGRAM_OTA_PUBLIC_KEY_FILE -PathType Leaf)) {
+            throw 'Invalid or missing DEV OTA build configuration.'
+        }
+        $integration = @((Join-Path $repo 'CMakeLists.txt'), (Join-Path $repo 'Telegram\CMakeLists.txt'))
+        if (-not (Select-String -LiteralPath $integration -Pattern 'BEYGRAM_OTA_PUBLIC_KEY_FILE' -Quiet)) {
+            throw 'This revision does not have a DEV OTA client trust pin.'
+        }
+        $env:BEYGRAM_OTA_VERSION = $version
+        $ota = '-D "BEYGRAM_OTA_BUILD=%BEYGRAM_OTA_BUILD%" -D "BEYGRAM_OTA_CHANNEL=%BEYGRAM_OTA_CHANNEL%" -D "BEYGRAM_OTA_VERSION=%BEYGRAM_OTA_VERSION%" -D "BEYGRAM_OTA_PUBLIC_KEY_FILE=%BEYGRAM_OTA_PUBLIC_KEY_FILE%"'
+    }
+    $configure = 'cd /d "{0}\Telegram" && call configure.bat x64 -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON -D TDESKTOP_API_TEST=OFF -D "TDESKTOP_API_ID=%BEYGRAM_API_ID%" -D "TDESKTOP_API_HASH=%BEYGRAM_API_HASH%" {1}'
+    Invoke-InVsEnvironment 'Configure Windows x64' ($configure -f $repo, $ota) -SuppressOutput
+    Invoke-InVsEnvironment 'Compile Windows x64' ('"{0}" --build "{1}" --config {2} --target Telegram --parallel 3' -f $cmake, $out, $Configuration)
+} finally {
+    $env:BEYGRAM_API_ID = $oldId
+    $env:BEYGRAM_API_HASH = $oldHash
+    $env:BEYGRAM_OTA_VERSION = $oldOtaVersion
 }
-
-$generator = if ($ninja) { "Ninja Multi-Config" } else { 'Visual Studio 17 2022' }
-$configure = @(
-    "-S `"$repo`"",
-    "-B `"$out`"",
-    "-G `"$generator`"",
-    "-DCMAKE_PREFIX_PATH=`"$qtDir`"",
-    "-DDESKTOP_APP_DISABLE_AUTOUPDATE=ON",
-    "-DTDESKTOP_API_ID=$ApiId",
-    "-DTDESKTOP_API_HASH=$ApiHash"
-)
-if ($ninja) {
-    $configure += "-DCMAKE_MAKE_PROGRAM=`"$ninja`""
-}
-$configureCommand = "`"$cmake`" " + ($configure -join ' ')
-Invoke-InVsEnvironment $configureCommand
-Invoke-InVsEnvironment "`"$cmake`" --build `"$out`" --config $Configuration --target Telegram --parallel"
 
 $exe = Join-Path $out "BeyGram.exe"
 $exeConfig = Join-Path $out "$Configuration\BeyGram.exe"
@@ -158,35 +149,42 @@ if (Test-Path $dist) {
     Remove-Item -Recurse -Force $dist
 }
 New-Item -ItemType Directory -Force $dist | Out-Null
-Copy-Item $exe (Join-Path $dist 'BeyGram.exe')
+Copy-Item -LiteralPath $exe -Destination (Join-Path $dist 'BeyGram.exe')
 Copy-Item (Join-Path $repo 'LICENSE') $dist
 Copy-Item (Join-Path $repo 'LEGAL') $dist
 
-$modules = Join-Path $out "$Configuration\modules"
-if (Test-Path $modules) {
-    Copy-Item $modules (Join-Path $dist 'modules') -Recurse
+$compiled = Split-Path -Parent $exe
+$helper = Join-Path $compiled 'modules\x64\TelegramWidgetHelper.exe'
+if (-not (Test-Path -LiteralPath $helper -PathType Leaf)) {
+    throw 'The v7.5.1 x64 widget helper was not produced.'
 }
+New-Item -ItemType Directory -Force (Join-Path $dist 'modules\x64') | Out-Null
+Copy-Item -LiteralPath $helper -Destination (Join-Path $dist 'modules\x64')
+Get-ChildItem -LiteralPath $compiled -Filter '*.dll' -File | Copy-Item -Destination $dist
 
 $windeployqt = Join-Path $qtDir 'bin\windeployqt.exe'
 $qtShared = Join-Path $qtDir 'bin\Qt6Core.dll'
 if ((Test-Path $windeployqt) -and (Test-Path $qtShared)) {
     $deployConfig = if ($Configuration -eq 'Debug') { '--debug' } else { '--release' }
     & $windeployqt $deployConfig --no-translations --compiler-runtime --dir $dist (Join-Path $dist 'BeyGram.exe')
+    if ($LASTEXITCODE -ne 0) { throw 'windeployqt failed.' }
 } else {
     Write-Host 'Qt is linked statically; no runtime deployment needed.'
 }
 
-$updater = Join-Path $out "$Configuration\Updater.exe"
-if (Test-Path $updater) {
-    Copy-Item $updater $dist
-}
+$source = git -C $repo rev-parse HEAD
+if ($LASTEXITCODE -ne 0 -or $source -cnotmatch '^[0-9a-f]{40}$') { throw 'Missing package source revision.' }
+[ordered]@{
+    build = if ($env:GITHUB_RUN_NUMBER) { [long]$env:GITHUB_RUN_NUMBER } else { 0 }
+    channel = if ($env:GITHUB_REF -ceq 'refs/heads/DEV') { 'dev' } else { 'local' }
+    version = $version
+    source_sha = $source
+} | ConvertTo-Json -Compress | Set-Content -LiteralPath (Join-Path $dist 'beygram-build.json') -Encoding utf8NoBOM
 
-$portable = Join-Path $repo "dist\BeyGram-$version-win64-portable.zip"
-if (Test-Path $portable) {
-    Remove-Item -Force $portable
-}
-Compress-Archive -Path (Join-Path $dist '*') -DestinationPath $portable
+$portable = Join-Path $repo 'dist\BeyGram-win64-portable.zip'
+Compress-Archive -Path (Join-Path $dist '*') -DestinationPath $portable -Force
 Write-Host "Portable build: $portable"
+if ($PortableOnly) { return }
 
 $iscc = (Get-Command iscc.exe -ErrorAction SilentlyContinue).Source
 if (-not $iscc) {

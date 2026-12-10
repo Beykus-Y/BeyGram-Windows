@@ -152,21 +152,31 @@ official client credentials.
 Upstream instructions stay valid: `docs/building-win.md`,
 `docs/building-linux.md`, `docs/building-mac.md`.
 
-Windows x64 with the upstream dependency layout (`<BuildPath>\tdesktop`,
-`<BuildPath>\Libraries`, `<BuildPath>\ThirdParty`):
+Windows x64 uses Visual Studio 2026, MSVC 14.44 and SDK 26100.
+With the upstream dependency layout, launch this from the checkout:
 
 ```powershell
-python Telegram\build\prepare\prepare.py      # once, prepares Qt 6.12.0 and libraries
-.\beygram\build\build-windows.ps1 -SkipDependencies
+.\beygram\build\build-windows.ps1 -Configuration Release -PortableOnly
 ```
 
-The script configures CMake with Ninja Multi-Config, builds the `Telegram`
-target (output `BeyGram.exe`), deploys Qt with `windeployqt` and writes
-`dist/BeyGram-0.0.1.0-win64-portable.zip`.
+The script compiles BeyGram.exe and the v7.5.1 widget helper, then produces
+dist/BeyGram-win64-portable.zip. Extract it into an empty folder and run
+BeyGram.exe. It does not import Telegram Desktop data or use Telegram's
+updater.
 
-CI: `.github/workflows/repo-checks.yml` runs on every push/PR;
-`.github/workflows/windows.yml` is manual and builds the portable package with
-cached dependencies.
+On a push to DEV, GitHub Actions builds the exact SHA, checks the ZIP, and
+cold-starts it with a new profile and no account. A successful upload is
+published as desktop-dev-<run number> with SHA256SUMS.txt. The Windows build
+requires repository secrets BEYGRAM_API_ID and BEYGRAM_API_HASH. A missing
+secret fails the build; the public test credentials are not used in CI.
+
+The GitHub OTA client remains off in manual packages. Set the repository
+variable BEYGRAM_OTA_DEV_ENABLED=true only after the client is merged and
+its update/rollback path passes Windows verification. The build receives the
+owner-provisioned RSA 3072 SPKI PEM via BEYGRAM_OTA_DEV_PUBLIC_KEY_PEM
+(repository variable); only the release job receives the matching private key
+from BEYGRAM_OTA_DEV_PRIVATE_KEY_PEM (repository secret). A missing or
+mismatched key fails publication; no unsigned manifest is published.
 
 ## Licenses
 
@@ -185,8 +195,7 @@ implemented here. `BEYGRAM.md` is the place to describe them when they land.
   for languages other than English (the built-in base language). A BeyGram
   language overlay is a separate follow-up.
 * Linux and macOS identifiers (desktop file id, bundle id, icons) are renamed
-  consistently with the sources, but only Windows x64 is built and verified in
-  this stage.
+  consistently with the sources, but the first pipeline targets only Windows x64.
 * The updater is disabled, not replaced. A BeyGram updater is a separate task.
 ### Non-English Visual Studio
 

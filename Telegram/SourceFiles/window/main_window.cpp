@@ -993,7 +993,7 @@ void MainWindow::updateTitle() {
 	const auto key = session ? session->activeChatCurrent() : Dialogs::Key();
 	const auto thread = key ? key.thread() : nullptr;
 	if (!thread || settings.hideChatName) {
-		const auto title = user.isEmpty() ? AppName.utf16() : user;
+		const auto title = user.isEmpty() ? QString(AppName.utf16()) : user;
 		setDialogTitle(title + added + suffix, thread);
 		return;
 	}

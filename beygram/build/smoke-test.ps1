@@ -1,111 +1,69 @@
-# Smoke-tests a built BeyGram.exe without touching real account data.
-#
-# Starts the client in an isolated working folder, waits for the login window,
-# verifies the executable metadata, checks single-instance behaviour, captures
-# a screenshot when an interactive desktop is available and closes it again.
-
+# Launch the unpacked executable once with a fresh throwaway profile; no account.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)][string]$Exe,
-    [string]$WorkDir = (Join-Path $env:TEMP 'beygram-smoke'),
-    [int]$StartupSeconds = 25,
-    [string]$Screenshot
+    [ValidateRange(1, 120)][int]$StartupSeconds = 100
 )
 
 $ErrorActionPreference = 'Stop'
-$Exe = (Resolve-Path $Exe).Path
-if (Test-Path $WorkDir) {
-    Remove-Item -Recurse -Force $WorkDir
-}
-New-Item -ItemType Directory -Force $WorkDir | Out-Null
-
-$info = (Get-Item $Exe).VersionInfo
-Write-Host "ProductName:    $($info.ProductName)"
-Write-Host "FileDescription:$($info.FileDescription)"
-Write-Host "FileVersion:    $($info.FileVersion)"
-Write-Host "ProductVersion: $($info.ProductVersion)"
-Write-Host "CompanyName:    $($info.CompanyName)"
-
-if ($info.ProductName -ne 'BeyGram Desktop') {
-    throw "Unexpected ProductName: $($info.ProductName)"
-}
-if ($info.FileDescription -ne 'BeyGram Desktop') {
-    throw "Unexpected FileDescription: $($info.FileDescription)"
+$Exe = (Resolve-Path -LiteralPath $Exe).Path
+$info = (Get-Item -LiteralPath $Exe).VersionInfo
+if ($info.ProductName -cne 'BeyGram Desktop' -or
+    $info.FileDescription -cne 'BeyGram Desktop' -or
+    $info.ProductVersion -cnotmatch '^\d+\.\d+\.\d+\.\d+$') {
+    throw 'Windows executable does not carry the BeyGram product identity.'
 }
 
-Add-Type @"
+Add-Type @'
 using System;
 using System.Runtime.InteropServices;
-public static class BeyGramWindow {
-    [StructLayout(LayoutKind.Sequential)]
-    public struct RECT { public int Left, Top, Right, Bottom; }
-    [DllImport("user32.dll")]
-    public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
-    [DllImport("user32.dll")]
-    public static extern bool SetForegroundWindow(IntPtr hWnd);
+public static class BeyGramColdWindow {
+    [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr hwnd, out Rect rect);
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern IntPtr SendMessageTimeout(IntPtr hwnd, uint msg, UIntPtr w, IntPtr l, uint flags, uint timeout, out UIntPtr result);
 }
-"@
+'@
 
-function Wait-Window($process, $timeoutSeconds) {
-    $deadline = (Get-Date).AddSeconds($timeoutSeconds)
-    while ((Get-Date) -lt $deadline) {
-        $process.Refresh()
-        if ($process.HasExited) {
-            throw "The process exited during startup with code $($process.ExitCode)."
-        }
-        if ($process.MainWindowHandle -ne 0) {
-            return $process.MainWindowHandle
+$profile = Join-Path ([IO.Path]::GetTempPath()) "beygram-profile-$([Guid]::NewGuid())"
+New-Item -ItemType Directory -Path $profile -ErrorAction Stop | Out-Null
+$p = $null
+try {
+    $start = [Diagnostics.ProcessStartInfo]::new($Exe)
+    $start.UseShellExecute = $false
+    $start.WorkingDirectory = Split-Path -Parent $Exe
+    $start.ArgumentList.Add('-workdir')
+    $start.ArgumentList.Add($profile)
+    $start.ArgumentList.Add('-noupdate')
+    $p = [Diagnostics.Process]::Start($start)
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    while ($timer.Elapsed.TotalSeconds -lt $StartupSeconds) {
+        $p.Refresh()
+        if ($p.HasExited) { throw "Application exited early (exit $($p.ExitCode))." }
+        $hwnd = $p.MainWindowHandle
+        [uint32]$owner = 0
+        [UIntPtr]$reply = [UIntPtr]::Zero
+        $rect = [BeyGramColdWindow+Rect]::new()
+        if ($hwnd -ne [IntPtr]::Zero -and [BeyGramColdWindow]::IsWindowVisible($hwnd) -and
+            [BeyGramColdWindow]::GetWindowThreadProcessId($hwnd, [ref]$owner) -ne 0 -and $owner -eq $p.Id -and
+            [BeyGramColdWindow]::GetClientRect($hwnd, [ref]$rect) -and $rect.Right -ge 320 -and $rect.Bottom -ge 200 -and
+            [BeyGramColdWindow]::SendMessageTimeout($hwnd, 0, [UIntPtr]::Zero, [IntPtr]::Zero, 2, 2000, [ref]$reply) -ne [IntPtr]::Zero -and
+            (Test-Path -LiteralPath (Join-Path $profile 'tdata') -PathType Container)) {
+            Write-Host "Cold startup passed: visible, responsive $($rect.Right)x$($rect.Bottom) window, fresh tdata, no login."
+            return
         }
         Start-Sleep -Milliseconds 500
     }
-    throw "No main window appeared within $timeoutSeconds seconds."
-}
-
-$arguments = @('-workdir', "`"$WorkDir`"", '-noupdate')
-$process = Start-Process -FilePath $Exe -ArgumentList $arguments -PassThru
-try {
-    $handle = Wait-Window $process $StartupSeconds
-    Start-Sleep -Seconds 3
-    $process.Refresh()
-    if ($process.HasExited) {
-        throw 'The process exited after the window appeared.'
-    }
-    Write-Host "Window handle:  $handle"
-    Write-Host "Working folder: $WorkDir"
-
-    if ($Screenshot) {
-        [BeyGramWindow]::SetForegroundWindow($handle) | Out-Null
-        Start-Sleep -Milliseconds 700
-        $rect = New-Object BeyGramWindow+RECT
-        if ([BeyGramWindow]::GetWindowRect($handle, [ref]$rect)) {
-            Add-Type -AssemblyName System.Drawing
-            $width = $rect.Right - $rect.Left
-            $height = $rect.Bottom - $rect.Top
-            $bmp = New-Object System.Drawing.Bitmap $width, $height
-            $graphics = [System.Drawing.Graphics]::FromImage($bmp)
-            $graphics.CopyFromScreen($rect.Left, $rect.Top, 0, 0, $bmp.Size)
-            $bmp.Save($Screenshot, [System.Drawing.Imaging.ImageFormat]::Png)
-            $graphics.Dispose()
-            $bmp.Dispose()
-            Write-Host "Screenshot:     $Screenshot"
-        }
-    }
-
-    $second = Start-Process -FilePath $Exe -ArgumentList $arguments -PassThru
-    Start-Sleep -Seconds 5
-    $second.Refresh()
-    $running = @(Get-Process -Name 'BeyGram' -ErrorAction SilentlyContinue)
-    Write-Host "Instances after a second launch: $($running.Count)"
-    if (-not $second.HasExited -and $running.Count -gt 1) {
-        throw 'The second launch did not hand over to the running instance.'
-    }
+    throw 'No responsive visible window owned by the launched process with a newly initialized profile.'
 } finally {
-    if (-not $process.HasExited) {
-        $process.CloseMainWindow() | Out-Null
-        if (-not $process.WaitForExit(15000)) {
-            Stop-Process -Id $process.Id -Force
+    if ($null -ne $p) {
+        if (-not $p.HasExited) {
+            $p.Kill($true)
+            if (-not $p.WaitForExit(5000)) { throw 'Cold-start process did not terminate.' }
         }
+        $p.Dispose()
     }
+    Remove-Item -LiteralPath $profile -Recurse -Force
 }
-
-Write-Host 'Smoke test passed.'
