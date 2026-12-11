@@ -126,15 +126,6 @@ try {
     $old = Join-Path $fixtureRoot 'old'
     Expand-Archive -LiteralPath $archive -DestinationPath $old
 
-    foreach ($target in 'test_beygram_ota_contract.exe', 'test_beygram_ota_archive.exe') {
-        $test = Get-ChildItem -LiteralPath (Join-Path $repo 'out') -Recurse -Filter $target -File |
-            Where-Object { $_.Directory.Name -in 'Release','out' } | Select-Object -First 1
-        if (-not $test) { throw "Missing $target." }
-        & $test.FullName
-        if ($LASTEXITCODE -ne 0) { throw "$target failed." }
-        Write-Output "PASS: $target"
-    }
-
     $env:BEYGRAM_OTA_BUILD = '43'
     & $build -Configuration Release -SkipDependencies -PortableOnly -OtaVerification
     $manifest = Join-Path $fixtureRoot 'manifest.json'

@@ -142,13 +142,11 @@ try {
     $hostedCompile = $env:GITHUB_ACTIONS -ceq 'true'
     $jobs = if ($hostedCompile) { 1 } else { 3 }
     $compileLimit = if ($hostedCompile) { '-DBEYGRAM_LIMIT_MSVC_PROCESSES=ON' } else { '-DBEYGRAM_LIMIT_MSVC_PROCESSES=OFF' }
-    $targets = 'Telegram'
     if ($OtaVerification) {
         if (-not $env:BEYGRAM_OTA_BUILD -or $env:BEYGRAM_OTA_CHANNEL -cne 'dev') {
             throw 'Isolated verification requires a numbered build and an ephemeral trust pin.'
         }
         $credentials = '-D TDESKTOP_API_TEST=ON -D TDESKTOP_BUILD_UPDATE_TESTS=ON'
-        $targets = 'test_beygram_ota_contract test_beygram_ota_archive Telegram'
     }
     $configure = 'cd /d "{0}\Telegram" && call configure.bat x64 -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON {1} {2} {3}'
     if ($OtaVerification) {
@@ -156,7 +154,18 @@ try {
     } else {
         Invoke-InVsEnvironment 'Configure Windows x64' ($configure -f $repo, $credentials, $ota, $compileLimit) -SuppressOutput
     }
-    Invoke-InVsEnvironment 'Compile Windows x64' ('"{0}" --build "{1}" --config {2} --target {3} --parallel {4}' -f $cmake, $out, $Configuration, $targets, $jobs)
+    if ($OtaVerification) {
+        Invoke-InVsEnvironment 'Compile the Windows OTA contract and archive tests' ('"{0}" --build "{1}" --config {2} --target test_beygram_ota_contract test_beygram_ota_archive --parallel {3}' -f $cmake, $out, $Configuration, $jobs)
+        foreach ($target in 'test_beygram_ota_contract.exe', 'test_beygram_ota_archive.exe') {
+            $test = Get-ChildItem -LiteralPath $out -Recurse -Filter $target -File |
+                Where-Object { $_.Directory.Name -in 'Release','out' } | Select-Object -First 1
+            if (-not $test) { throw "Missing $target." }
+            & $test.FullName
+            if ($LASTEXITCODE -ne 0) { throw "$target failed." }
+            Write-Output "PASS: $target"
+        }
+    }
+    Invoke-InVsEnvironment 'Compile Windows x64' ('"{0}" --build "{1}" --config {2} --target Telegram --parallel {3}' -f $cmake, $out, $Configuration, $jobs)
 } finally {
     $env:BEYGRAM_API_ID = $oldId
     $env:BEYGRAM_API_HASH = $oldHash

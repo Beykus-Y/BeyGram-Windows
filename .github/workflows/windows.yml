@@ -17,6 +17,12 @@ on:
       - 'beygram/build/test_prepare_handoff.py'
       - '.gitmodules'
       - 'cmake'
+      - 'Telegram/cmake/beygram_ota.cmake'
+      - 'Telegram/SourceFiles/core/beygram_ota_*'
+      - 'Telegram/SourceFiles/core/launcher.cpp'
+      - 'Telegram/SourceFiles/core/sandbox.cpp'
+      - 'Telegram/SourceFiles/tests/test_beygram_ota_*'
+      - 'beygram/build/verify-ota-windows.ps1'
 
 concurrency:
   group: desktop-win64-dev-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
@@ -26,37 +32,213 @@ permissions:
   contents: read
 
 jobs:
-  ota-diagnostic:
-    name: "Read the archived Windows OTA acceptance error (diagnostic-only)"
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'jarvis/desktop-signed-ota-client-1210' && github.event.pull_request.head.repo.full_name == github.repository && github.repository == 'Beykus-Y/BeyGram-Windows'
+  prepare-check:
+    name: Windows x64 hosted build prerequisites (no secrets)
+    outputs:
+      dependencies_changed: ${{ steps.changed_dependencies.outputs.needed }}
+      ota_changed: ${{ steps.changed_dependencies.outputs.ota }}
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.repository == 'Beykus-Y/BeyGram-Windows'
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 360
+    steps:
+      - name: Checkout the proposed merge and pinned submodules
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 2
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Prepare directories and locate the pinned Visual Studio toolchain
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force "$env:GITHUB_WORKSPACE\..\ThirdParty" | Out-Null
+          New-Item -ItemType Directory -Force "$env:GITHUB_WORKSPACE\..\Libraries\win64" | Out-Null
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $install = & $vswhere -latest -products '*' -version '[18.0,19.0)' -requires Microsoft.VisualStudio.Component.Windows11SDK.26100 -property installationPath
+          if (-not $install) { throw 'Visual Studio 2026 and SDK 26100 are required.' }
+          $vcvars = Join-Path $install 'VC\Auxiliary\Build\vcvars64.bat'
+          if (!(Test-Path -LiteralPath $vcvars -PathType Leaf)) { throw 'vcvars64.bat not found.' }
+          "BEYGRAM_VCVARS=$vcvars" >> $env:GITHUB_ENV
+
+      - name: Verify hosted serial PCH and normal PCH with MSVC (no dependencies)
+        shell: pwsh
+        timeout-minutes: 8
+        run: |
+          $vcvars = $env:BEYGRAM_VCVARS
+          $out = Join-Path $env:RUNNER_TEMP 'beygram-pch-check'
+          $testScript = Join-Path $env:RUNNER_TEMP 'beygram-pch-check.cmd'
+          @"
+          @echo off
+          call "$vcvars" -vcvars_ver=14.44 10.0.26100.0 || exit /b 1
+          cmake -S beygram/build/tests/windows-pch -B "$out" -A x64 -T "v143,version=%VCToolsVersion%,host=x64" || exit /b 1
+          cmake --build "$out" --config Release --parallel 1 || exit /b 1
+          "$out\Release\windows-pch.exe" || exit /b 1
+          "$out\Release\windows-pch-default.exe"
+          exit /b %errorlevel%
+          "@ | Set-Content -LiteralPath $testScript -Encoding ascii
+          & cmd.exe /d /c $testScript
+          if ($LASTEXITCODE -ne 0) { throw 'Hosted force-include/PCH check failed.' }
+          $serial = Get-Content -Raw -LiteralPath (Join-Path $out 'windows-pch.vcxproj')
+          $normal = Get-Content -Raw -LiteralPath (Join-Path $out 'windows-pch-default.vcxproj')
+          if ($serial -cnotmatch '<PrecompiledHeader>(Use|Create)</PrecompiledHeader>' -or
+              $serial -cmatch '<MultiProcessorCompilation>true</MultiProcessorCompilation>' -or
+              $normal -cnotmatch '<PrecompiledHeader>(Use|Create)</PrecompiledHeader>') {
+            throw 'Unexpected generated MSVC flags: hosted should keep PCH without /MP; normal should keep PCH.'
+          }
+
+      - name: Verify the dependency bundle contract on Windows
+        shell: pwsh
+        run: python -m unittest discover -s beygram/build -p 'test_prepare_handoff.py'
+
+      - name: Select dependency preparation only if its inputs changed
+        id: changed_dependencies
+        shell: pwsh
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          $changed = @(git diff --name-only $env:PR_BASE HEAD)
+          if ($LASTEXITCODE -ne 0) { throw 'Could not identify dependency inputs in the PR diff.' }
+          $needed = @($changed | Where-Object { $_ -match '^(Telegram/build/prepare/|[.]gitmodules$|cmake$)' }).Count -gt 0
+          if (-not $needed -and 'beygram/build/build-windows.ps1' -in $changed) {
+            # Changes to the package/test commands do not change the prepared inputs.
+            $baseBuild = (git show "${env:PR_BASE}:beygram/build/build-windows.ps1") -join "`n"
+            if ($LASTEXITCODE -ne 0) { throw 'Could not read the base prepare recipe.' }
+            $headBuild = (git show 'HEAD:beygram/build/build-windows.ps1') -join "`n"
+            if ($LASTEXITCODE -ne 0) { throw 'Could not read the proposed prepare recipe.' }
+            $recipe = '(?ms)^\$vswhere = .*?^if \(-not \(Test-Path \(Join-Path \$qtDir .*?^if \(\$PrepareOnly\) \{ return \}'
+            $qt = '(?m)^\$qtVersion = .*$'
+            $oldRecipe = [regex]::Match($baseBuild, $recipe)
+            $newRecipe = [regex]::Match($headBuild, $recipe)
+            $oldQt = [regex]::Match($baseBuild, $qt)
+            $newQt = [regex]::Match($headBuild, $qt)
+            $needed = -not ($oldRecipe.Success -and $newRecipe.Success -and $oldQt.Success -and $newQt.Success -and
+                $oldRecipe.Value -ceq $newRecipe.Value -and $oldQt.Value -ceq $newQt.Value)
+          }
+          $ota = @($changed | Where-Object { $_ -match '^(Telegram/(cmake/beygram_ota[.]cmake|SourceFiles/(core/beygram_ota_|tests/test_beygram_ota_))|beygram/build/verify-ota-windows[.]ps1$)' }).Count -gt 0
+          "ota=$($ota.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          "needed=$($needed.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+
+      - name: Validate the Rust library and bindings before starting Qt/WebRTC
+        if: steps.changed_dependencies.outputs.needed == 'true'
+        shell: cmd
+        timeout-minutes: 45
+        run: |
+          call "%BEYGRAM_VCVARS%" -vcvars_ver=14.44 10.0.26100.0 || exit /b 1
+          if not "%VCToolsVersion:~0,5%"=="14.44" exit /b 1
+          if not "%WindowsSDKVersion:~0,12%"=="10.0.26100.0" exit /b 1
+          call Telegram\build\prepare\win.bat silent patches rust tlottie wallet-engine tinyasr tinylid tmath tmarkdown tdesktop_rust || exit /b 1
+          if not exist "%GITHUB_WORKSPACE%\..\Libraries\win64\tdesktop_rust\out\lib\tdesktop_rust.lib" exit /b 1
+          if not exist "%GITHUB_WORKSPACE%\..\Libraries\win64\tdesktop_rust\out\src\wallet_engine\wallet_engine.cpp" exit /b 1
+
+      - name: Run the same full preparation as the DEV package (no secrets)
+        if: steps.changed_dependencies.outputs.needed == 'true'
+        shell: pwsh
+        run: .\beygram\build\build-windows.ps1 -Configuration Release -PrepareOnly
+
+      - name: Verify the Breakpad client remains built in both configurations
+        if: steps.changed_dependencies.outputs.needed == 'true'
+        shell: pwsh
+        run: |
+          foreach ($config in @('Debug', 'Release')) {
+            $root = Join-Path $env:GITHUB_WORKSPACE "..\Libraries\win64\breakpad\src\out\${config}_x64\obj\client\windows"
+            foreach ($library in @('common.lib', 'crash_generation\crash_generation_client.lib', 'handler\exception_handler.lib')) {
+              $path = Join-Path $root $library
+              if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or (Get-Item -LiteralPath $path).Length -le 0) {
+                throw "Missing or empty Breakpad client library: $path"
+              }
+            }
+          }
+
+  ota-handoff:
+    name: Identify the verified DEV dependency receipt
+    needs: prepare-check
+    if: github.event_name == 'pull_request' && needs.prepare-check.outputs.ota_changed == 'true' && needs.prepare-check.outputs.dependencies_changed == 'false'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     permissions:
       actions: read
+    outputs:
+      key: ${{ steps.receipt.outputs.key }}
+      sha256: ${{ steps.receipt.outputs.sha256 }}
     steps:
-      - name: Extract only the archived failure and numeric HRESULTs
+      - name: Require the matching DEV package and its successful read-only handoff
+        id: receipt
         env:
           GH_TOKEN: ${{ github.token }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
-          gh api --allow-escape-sequences "/repos/$GITHUB_REPOSITORY/actions/jobs/149901895594/logs" > "$RUNNER_TEMP/desktop-ota.raw"
-          marker=$(cat /proc/sys/kernel/random/uuid)
-          printf '::stop-commands::%s\n' "$marker"
-          python3 - "$RUNNER_TEMP/desktop-ota.raw" <<'PY'
+          [[ "$PR_BASE" =~ ^[0-9a-f]{40}$ ]]
+          repo="/repos/$GITHUB_REPOSITORY"
+          run="$(gh api "$repo/actions/workflows/windows.yml/runs?branch=DEV&event=push&head_sha=$PR_BASE&per_page=20" |
+            jq -r --arg base "$PR_BASE" '.workflow_runs | map(select(.head_sha == $base and .head_branch == "DEV" and .event == "push" and .conclusion == "success")) | first // empty | [.id, .run_attempt] | @tsv')"
+          if ! [[ "$run" =~ ^[0-9]+[[:space:]][0-9]+$ ]]; then
+            echo "::error::Waiting for the first successful DEV ZIP and dependency receipt for this exact base. No Windows OTA job was started."
+            exit 1
+          fi
+          read -r run_id attempt <<< "$run"
+          jobs="$(gh api "$repo/actions/runs/$run_id/attempts/$attempt/jobs?per_page=50")"
+          jq -e 'any(.jobs[]; .name == "prepare" and .conclusion == "success" and any(.steps[]; .name == "Verify the exact dependency cache key was written" and .conclusion == "success"))' <<< "$jobs" >/dev/null
+          jq -e 'any(.jobs[]; .name == "publish" and .conclusion == "success")' <<< "$jobs" >/dev/null
+          job="$(jq -er '.jobs[] | select(.name == "build" and .conclusion == "success" and any(.steps[]; .name == "Verify and unpack prepared dependencies before receiving credentials" and .conclusion == "success")) | .id' <<< "$jobs")"
+          [[ "$job" =~ ^[0-9]+$ ]]
+          # Only extract the non-secret digest printed by the trusted restore step.
+          # Do not print or store the raw build log, and never execute its contents.
+          digest="$(gh api --allow-escape-sequences "$repo/actions/jobs/$job/logs" | python3 -c '
           import re, sys
-          b = open(sys.argv[1], 'rb').read()
-          b = re.sub(rb'\x1b\[[0-9;?]*[ -/]*[@-~]', b'', b)
-          b = re.sub(rb'[\x00-\x08\x0b-\x1f\x7f]', b'', b)
-          t = b.decode('utf-8', 'replace').splitlines()
-          denied = re.compile(r'api.?hash|api.?id|token|password|credential|ghs_|ghp_|-----BEGIN|secret', re.I)
-          relevant = re.compile(r'cancel(?:l?ed|lation)|timed out|time limit|job exceeded|timeout.min|reached the maximum|error C[0-9]+|LNK[0-9]+|CMake Error|beygram_ota|PASS:|fixture|build-windows\.ps1:', re.I)
-          hits = [l[:420] for l in t if relevant.search(l) and not denied.search(l)]
-          for line in hits[-65:]:
-              print(line)
-          print('Matched safe diagnostic lines:', len(hits))
-          PY
-          printf '::%s::\n' "$marker"
-          exit 1 # Diagnostic-only commit; never merge.
+          b = re.sub(rb"\x1b\[[0-9;?]*[ -/]*[@-~]", b"", sys.stdin.buffer.read())
+          hits = set(re.findall(rb"^[0-9T:.\-]+Z[ \t]+DEPENDENCY_SHA256:[ \t]+([a-f0-9]{64})[ \t\r]*$", b, re.M))
+          if len(hits) != 1:
+              sys.exit("The trusted restore log did not attest exactly one SHA-256.")
+          print(hits.pop().decode("ascii"))
+          ')"
+          [[ "$digest" =~ ^[a-f0-9]{64}$ ]]
+          printf 'key=beygram-win-build-handoff-v1-%s-%s-%s\nsha256=%s\n' "$run_id" "$attempt" "$PR_BASE" "$digest" >> "$GITHUB_OUTPUT"
+          echo "Verified the read-only dependency receipt from DEV run $run_id, attempt $attempt."
+
+  ota-acceptance:
+    name: Windows signed offline OTA A-to-B (no secrets)
+    needs: ota-handoff
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.repository == 'Beykus-Y/BeyGram-Windows'
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 360
+    env:
+      BEYGRAM_EXACT_SOURCE: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - name: Checkout the exact review head and pinned submodules
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ env.BEYGRAM_EXACT_SOURCE }}
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Restore the exact verified DEV dependency handoff (read only)
+        id: ota_deps
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: ${{ runner.temp }}/beygram-prepare-handoff
+          key: ${{ needs.ota-handoff.outputs.key }}
+          fail-on-cache-miss: true
+
+      - name: Verify the SHA-256 and unpack the matching Windows inputs
+        shell: pwsh
+        env:
+          CACHE_HIT: ${{ steps.ota_deps.outputs.cache-hit }}
+          DEPENDENCY_SHA256: ${{ needs.ota-handoff.outputs.sha256 }}
+        run: |
+          if ((git rev-parse HEAD) -cne $env:BEYGRAM_EXACT_SOURCE) { throw 'Unexpected OTA source SHA.' }
+          if ($env:CACHE_HIT -cne 'true') { throw 'No exact OTA dependency handoff; cold prepare is disabled.' }
+          $root = Split-Path -Parent $env:GITHUB_WORKSPACE
+          $zip = Join-Path $env:RUNNER_TEMP 'beygram-prepare-handoff\inputs.zip'
+          python beygram/build/prepare-handoff.py restore $root $zip --sha256 $env:DEPENDENCY_SHA256
+          if ($LASTEXITCODE -ne 0) { throw 'Could not verify or restore OTA dependencies.' }
+          & (Join-Path $root 'ThirdParty\python\Scripts\python.exe') --version
+          if ($LASTEXITCODE -ne 0) { throw 'Prepared Python is incompatible with the receiving runner.' }
+          Remove-Item -LiteralPath $zip -Force
+
+      - name: Verify real signed Windows A-to-B with an isolated account and ephemeral key
+        shell: pwsh
+        run: .\beygram\build\verify-ota-windows.ps1
 
   prepare:
     if: github.event_name == 'push' && github.ref == 'refs/heads/DEV' && github.repository == 'Beykus-Y/BeyGram-Windows'
