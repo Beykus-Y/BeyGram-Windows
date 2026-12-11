@@ -86,7 +86,7 @@ jobs:
       - name: Parse PowerShell build and smoke scripts
         shell: pwsh
         run: |
-          foreach ($script in @('beygram/build/build-windows.ps1', 'beygram/build/smoke-test.ps1')) {
+          foreach ($script in @('beygram/build/build-windows.ps1', 'beygram/build/smoke-test.ps1', 'beygram/build/ensure-widget-rust.ps1', 'beygram/build/reuse-first-dev-handoff.ps1')) {
             $errors = $null
             $tokens = $null
             [void][Management.Automation.Language.Parser]::ParseFile((Resolve-Path $script).Path, [ref]$tokens, [ref]$errors)
