@@ -35,7 +35,9 @@ jobs:
           python3 -c 'import re,sys; b=open(sys.argv[1],"rb").read(); b=re.sub(rb"\x1b\[[0-9;?]*[ -/]*[@-~]",b"",b); sys.stdout.buffer.write(re.sub(rb"[\x00-\x08\x0b-\x1f\x7f]",b"",b))' "$RUNNER_TEMP/desktop-package.raw" > "$RUNNER_TEMP/desktop-package.log"
           marker=$(cat /proc/sys/kernel/random/uuid)
           printf '::stop-commands::%s\n' "$marker"
-          grep -Ein 'CMake Error|CMakeFiles/.*FAILED|fatal error|error (C[0-9]{4}|LNK[0-9]{4}|MSB[0-9]{4}|RC[0-9]{4})|throw |not found|exit code|ninja:|package.*fail' "$RUNNER_TEMP/desktop-package.log" | grep -Eiv 'api.?hash|api.?id|token|password|credential|ghs_|ghp_|-----BEGIN' | tail -n 50 || true
+          first=$(grep -n -m1 'error C3859' "$RUNNER_TEMP/desktop-package.log" | cut -d: -f1)
+          sed -n "$((first-4)),$((first+15))p" "$RUNNER_TEMP/desktop-package.log" | grep -Eiv 'api.?hash|api.?id|token|password|credential|ghs_|ghp_|-----BEGIN' | cut -c1-450
+          grep -Ei 'cl\.exe|WorkingSet|from the compiler|Paging file|system returned code|creating the precompiled header' "$RUNNER_TEMP/desktop-package.log" | grep -Eiv 'api.?hash|api.?id|token|password|credential|ghs_|ghp_|-----BEGIN' | tail -n 25 | cut -c1-450 || true
           printf '::%s::\n' "$marker"
           exit 1 # Diagnostic-only commit; never merge.
   build:
