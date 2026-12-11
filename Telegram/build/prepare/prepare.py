@@ -1977,6 +1977,10 @@ release:
 # current directory first, so no git may run inside an unpinned checkout.
 tlottieRevision = '92df98dc209bc39b1e567ec74a8c86a0af5239de'
 walletEngineRevision = 'e59e0d89d7ee90c388bf36e3334c5b276f396697'
+# serde 1.0.229 was withdrawn after this wallet-engine revision was pinned.
+# Retain its exact source and update only the dependency and lockfile entries.
+walletEngineSerdePatch = (pathlib.Path(scriptPath) / 'wallet-engine-serde.diff').as_posix()
+walletEngineSerdePatchHash = computeFileHash(walletEngineSerdePatch)
 stage('tlottie', """
 version: 4
     git init tlottie
@@ -1987,7 +1991,7 @@ version: 4
 """)
 
 stage('wallet-engine', """
-version: 4
+version: 4.""" + walletEngineSerdePatchHash + """
 depends:patches/wallet-engine.patch
 win:
     SET "GIT_LFS_SKIP_SMUDGE=1"
@@ -2000,6 +2004,7 @@ win_mac:
     git fetch --depth=1 origin """ + walletEngineRevision + """
     git checkout FETCH_HEAD
     git apply ../patches/wallet-engine.patch
+    git apply """ + '"' + walletEngineSerdePatch + '"' + """
 """)
 
 tinyasrRevision = 'e034289132667fa8e87dd8d474a4dc59d447b2dc'
@@ -2057,7 +2062,7 @@ stage('tmarkdown', """
 # flushes a cache whose generated source the CI prune had already deleted.
 # The wallet-engine patch rewrites those sources, so it is a dependency here.
 stage('tdesktop_rust', """
-version: 3.""" + tlottieRevision + '.' + walletEngineRevision + '.' + tinyasrRevision + '.' + tinylidRevision + '.' + tmathRevision + '.' + tmarkdownRevision + """
+version: 3.""" + walletEngineSerdePatchHash + '.' + tlottieRevision + '.' + walletEngineRevision + '.' + tinyasrRevision + '.' + tinylidRevision + '.' + tmathRevision + '.' + tmarkdownRevision + """
 depends:patches/wallet-engine.patch
 win:
     SET "RUSTUP_HOME=%THIRDPARTY_DIR%\\rust\\rustup"
