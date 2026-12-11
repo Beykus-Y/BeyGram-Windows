@@ -118,6 +118,17 @@ if ($Fresh -and (Test-Path -LiteralPath $out)) {
     Remove-Item -Recurse -Force -LiteralPath $out
 }
 
+function Confirm-HostedTelegramCompileProfile {
+    $project = Get-Content -Raw -LiteralPath (Join-Path $out 'Telegram\Telegram.vcxproj')
+    if ($project -cnotmatch '<ForcedIncludeFiles>[^<]*stdafx\.h' -or
+        $project -cmatch '<PrecompiledHeader>(Use|Create)</PrecompiledHeader>' -or
+        $project -cnotmatch '<MultiProcessorCompilation>true</MultiProcessorCompilation>' -or
+        $project -cnotmatch '<ProcessorNumber>2</ProcessorNumber>') {
+        throw 'Unexpected app compiler profile: Telegram must use /FI stdafx, no PCH, and exactly /MP2.'
+    }
+    Write-Host 'Verified generated Telegram.vcxproj: /FI stdafx, no PCH, /MP2.'
+}
+
 function Build-VerifiedWidgetHelper {
     Invoke-InVsEnvironment 'Compile and link the Windows x64 widget helper' ('"{0}" --build "{1}" --config {2} --target TelegramWidgetHelper --parallel 1' -f $cmake, $out, $Configuration)
     $knownRelative = 'modules\x64\TelegramWidgetHelper.exe'
@@ -150,6 +161,7 @@ if ($WidgetHelperOnly) {
     # Never compile Telegram or package anything with this CMake test profile.
     $configureWidget = 'cd /d "{0}\Telegram" && call configure.bat x64 -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON -D TDESKTOP_API_TEST=ON -DBEYGRAM_LIMIT_MSVC_PROCESSES=ON'
     Invoke-InVsEnvironment 'Configure the compile-only widget test' ($configureWidget -f $repo)
+    Confirm-HostedTelegramCompileProfile
     Build-VerifiedWidgetHelper
     return
 }
@@ -177,7 +189,10 @@ try {
     $compileLimit = if ($hostedCompile) { '-DBEYGRAM_LIMIT_MSVC_PROCESSES=ON' } else { '-DBEYGRAM_LIMIT_MSVC_PROCESSES=OFF' }
     $configure = 'cd /d "{0}\Telegram" && call configure.bat x64 -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON -D TDESKTOP_API_TEST=OFF -D "TDESKTOP_API_ID=%BEYGRAM_API_ID%" -D "TDESKTOP_API_HASH=%BEYGRAM_API_HASH%" {1} {2}'
     Invoke-InVsEnvironment 'Configure Windows x64' ($configure -f $repo, $ota, $compileLimit) -SuppressOutput
-    if ($hostedCompile) { Build-VerifiedWidgetHelper }
+    if ($hostedCompile) {
+        Confirm-HostedTelegramCompileProfile
+        Build-VerifiedWidgetHelper
+    }
     Invoke-InVsEnvironment 'Compile Windows x64' ('"{0}" --build "{1}" --config {2} --target Telegram --parallel {3}' -f $cmake, $out, $Configuration, $jobs)
 } finally {
     $env:BEYGRAM_API_ID = $oldId
