@@ -19,58 +19,24 @@ permissions:
   contents: read
 
 jobs:
-  prepare-check:
-    name: Windows x64 full production dependency prepare (no secrets)
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.repository == 'Beykus-Y/BeyGram-Windows'
-    runs-on: windows-2025-vs2026
-    timeout-minutes: 360
+  package-diagnostic:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'jarvis/desktop-package-fix-1211' && github.event.pull_request.head.repo.full_name == 'Beykus-Y/BeyGram-Windows' && github.repository == 'Beykus-Y/BeyGram-Windows'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
     steps:
-      - name: Checkout the proposed merge and pinned submodules
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          submodules: recursive
-          persist-credentials: false
-
-      - name: Prepare directories and locate the pinned Visual Studio toolchain
-        shell: pwsh
+      - name: Read sanitized compiler errors from the failed DEV job
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          New-Item -ItemType Directory -Force "$env:GITHUB_WORKSPACE\..\ThirdParty" | Out-Null
-          New-Item -ItemType Directory -Force "$env:GITHUB_WORKSPACE\..\Libraries\win64" | Out-Null
-          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
-          $install = & $vswhere -latest -products '*' -version '[18.0,19.0)' -requires Microsoft.VisualStudio.Component.Windows11SDK.26100 -property installationPath
-          if (-not $install) { throw 'Visual Studio 2026 and SDK 26100 are required.' }
-          $vcvars = Join-Path $install 'VC\Auxiliary\Build\vcvars64.bat'
-          if (!(Test-Path -LiteralPath $vcvars -PathType Leaf)) { throw 'vcvars64.bat not found.' }
-          "BEYGRAM_VCVARS=$vcvars" >> $env:GITHUB_ENV
-
-      - name: Validate the Rust library and bindings before starting Qt/WebRTC
-        shell: cmd
-        timeout-minutes: 45
-        run: |
-          call "%BEYGRAM_VCVARS%" -vcvars_ver=14.44 10.0.26100.0 || exit /b 1
-          if not "%VCToolsVersion:~0,5%"=="14.44" exit /b 1
-          if not "%WindowsSDKVersion:~0,12%"=="10.0.26100.0" exit /b 1
-          call Telegram\build\prepare\win.bat silent patches rust tlottie wallet-engine tinyasr tinylid tmath tmarkdown tdesktop_rust || exit /b 1
-          if not exist "%GITHUB_WORKSPACE%\..\Libraries\win64\tdesktop_rust\out\lib\tdesktop_rust.lib" exit /b 1
-          if not exist "%GITHUB_WORKSPACE%\..\Libraries\win64\tdesktop_rust\out\src\wallet_engine\wallet_engine.cpp" exit /b 1
-
-      - name: Run the same full preparation as the DEV package (no secrets)
-        shell: pwsh
-        run: .\beygram\build\build-windows.ps1 -Configuration Release -PrepareOnly
-
-      - name: Verify the Breakpad client remains built in both configurations
-        shell: pwsh
-        run: |
-          foreach ($config in @('Debug', 'Release')) {
-            $root = Join-Path $env:GITHUB_WORKSPACE "..\Libraries\win64\breakpad\src\out\${config}_x64\obj\client\windows"
-            foreach ($library in @('common.lib', 'crash_generation\crash_generation_client.lib', 'handler\exception_handler.lib')) {
-              $path = Join-Path $root $library
-              if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or (Get-Item -LiteralPath $path).Length -le 0) {
-                throw "Missing or empty Breakpad client library: $path"
-              }
-            }
-          }
-
+          set -euo pipefail
+          gh api "/repos/$GITHUB_REPOSITORY/actions/jobs/149655459298/logs" > "$RUNNER_TEMP/desktop-package.log"
+          marker=$(cat /proc/sys/kernel/random/uuid)
+          printf '::stop-commands::%s\n' "$marker"
+          grep -Ein 'CMake Error|CMakeFiles/.*FAILED|fatal error|error (C[0-9]{4}|LNK[0-9]{4}|MSB[0-9]{4}|RC[0-9]{4})|throw |not found|exit code|ninja:|package.*fail' "$RUNNER_TEMP/desktop-package.log" | grep -Eiv 'api.?hash|api.?id|token|password|credential|ghs_|ghp_|-----BEGIN' | tail -n 50 || true
+          printf '::%s::\n' "$marker"
+          exit 1 # Diagnostic-only commit; never merge.
   build:
     if: github.event_name == 'push' && github.ref == 'refs/heads/DEV' && github.repository == 'Beykus-Y/BeyGram-Windows'
     runs-on: windows-2025-vs2026
