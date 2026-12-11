@@ -131,9 +131,13 @@ try {
         $env:BEYGRAM_OTA_VERSION = $version
         $ota = '-D "BEYGRAM_OTA_BUILD=%BEYGRAM_OTA_BUILD%" -D "BEYGRAM_OTA_CHANNEL=%BEYGRAM_OTA_CHANNEL%" -D "BEYGRAM_OTA_VERSION=%BEYGRAM_OTA_VERSION%" -D "BEYGRAM_OTA_PUBLIC_KEY_FILE=%BEYGRAM_OTA_PUBLIC_KEY_FILE%"'
     }
-    $configure = 'cd /d "{0}\Telegram" && call configure.bat x64 -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON -D TDESKTOP_API_TEST=OFF -D "TDESKTOP_API_ID=%BEYGRAM_API_ID%" -D "TDESKTOP_API_HASH=%BEYGRAM_API_HASH%" {1}'
-    Invoke-InVsEnvironment 'Configure Windows x64' ($configure -f $repo, $ota) -SuppressOutput
-    Invoke-InVsEnvironment 'Compile Windows x64' ('"{0}" --build "{1}" --config {2} --target Telegram --parallel 3' -f $cmake, $out, $Configuration)
+    # Keep MSBuild and CL from multiplying each other's workers on hosted Windows.
+    $hostedCompile = $env:GITHUB_ACTIONS -ceq 'true'
+    $jobs = if ($hostedCompile) { 1 } else { 3 }
+    $compileLimit = if ($hostedCompile) { '-DBEYGRAM_LIMIT_MSVC_PROCESSES=ON' } else { '-DBEYGRAM_LIMIT_MSVC_PROCESSES=OFF' }
+    $configure = 'cd /d "{0}\Telegram" && call configure.bat x64 -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON -D TDESKTOP_API_TEST=OFF -D "TDESKTOP_API_ID=%BEYGRAM_API_ID%" -D "TDESKTOP_API_HASH=%BEYGRAM_API_HASH%" {1} {2}'
+    Invoke-InVsEnvironment 'Configure Windows x64' ($configure -f $repo, $ota, $compileLimit) -SuppressOutput
+    Invoke-InVsEnvironment 'Compile Windows x64' ('"{0}" --build "{1}" --config {2} --target Telegram --parallel {3}' -f $cmake, $out, $Configuration, $jobs)
 } finally {
     $env:BEYGRAM_API_ID = $oldId
     $env:BEYGRAM_API_HASH = $oldHash
