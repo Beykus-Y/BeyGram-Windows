@@ -91,26 +91,6 @@ function Invoke-InVsEnvironment {
                 ("$_").Replace($ApiId, '[api id]').Replace($ApiHash, '[api hash]') | Write-Host
             }
         }
-        elseif ($OtaVerification) {
-            # Very large hosted Windows jobs can outgrow log readers. Keep
-            # actual errors discoverable without reprinting a raw compiler log.
-            $notes = [System.Collections.Generic.List[string]]::new()
-            & cmd.exe /d /c $script 2>&1 | ForEach-Object {
-                $line = "$_"
-                $line | Write-Host
-                if ($notes.Count -lt 8 -and $line -match '(error (C[0-9]+|LNK[0-9]+|MSB[0-9]+)|CMake Error|system returned code)' -and
-                        $line -notmatch 'api.?hash|api.?id|token|password|credential|ghs_|ghp_|-----BEGIN|secret') {
-                    $notes.Add($line.Substring(0, [Math]::Min(400, $line.Length)))
-                }
-            }
-            $compileExit = $LASTEXITCODE
-            if ($compileExit -ne 0) {
-                foreach ($note in $notes) {
-                    Write-Host ('::error::' + $note.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A'))
-                }
-                throw "$Stage failed (exit $compileExit)."
-            }
-        }
         else { & cmd.exe /d /c $script }
         if ($LASTEXITCODE -ne 0) { throw "$Stage failed (exit $LASTEXITCODE)." }
     } finally {
@@ -162,13 +142,13 @@ try {
     $hostedCompile = $env:GITHUB_ACTIONS -ceq 'true'
     $jobs = if ($hostedCompile) { 1 } else { 3 }
     $compileLimit = if ($hostedCompile) { '-DBEYGRAM_LIMIT_MSVC_PROCESSES=ON' } else { '-DBEYGRAM_LIMIT_MSVC_PROCESSES=OFF' }
-    $testTargets = ''
+    $targets = 'Telegram'
     if ($OtaVerification) {
         if (-not $env:BEYGRAM_OTA_BUILD -or $env:BEYGRAM_OTA_CHANNEL -cne 'dev') {
             throw 'Isolated verification requires a numbered build and an ephemeral trust pin.'
         }
         $credentials = '-D TDESKTOP_API_TEST=ON -D TDESKTOP_BUILD_UPDATE_TESTS=ON'
-        $testTargets = ' test_beygram_ota_contract test_beygram_ota_archive'
+        $targets = 'test_beygram_ota_contract test_beygram_ota_archive Telegram'
     }
     $configure = 'cd /d "{0}\Telegram" && call configure.bat x64 -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON {1} {2} {3}'
     if ($OtaVerification) {
@@ -176,7 +156,7 @@ try {
     } else {
         Invoke-InVsEnvironment 'Configure Windows x64' ($configure -f $repo, $credentials, $ota, $compileLimit) -SuppressOutput
     }
-    Invoke-InVsEnvironment 'Compile Windows x64' ('"{0}" --build "{1}" --config {2} --target Telegram{3} --parallel {4}' -f $cmake, $out, $Configuration, $testTargets, $jobs)
+    Invoke-InVsEnvironment 'Compile Windows x64' ('"{0}" --build "{1}" --config {2} --target {3} --parallel {4}' -f $cmake, $out, $Configuration, $targets, $jobs)
 } finally {
     $env:BEYGRAM_API_ID = $oldId
     $env:BEYGRAM_API_HASH = $oldHash
