@@ -8,6 +8,9 @@ on:
     paths:
       - '.github/workflows/windows.yml'
       - 'Telegram/build/prepare/**'
+      - 'CMakeLists.txt'
+      - 'beygram/build/windows-compile-options.cmake'
+      - 'beygram/build/tests/windows-pch/**'
       - 'beygram/build/build-windows.ps1'
       - 'cmake'
       - 'Telegram/CMakeLists.txt'
@@ -26,7 +29,6 @@ permissions:
   contents: read
 
 jobs:
-
   ota-diagnostic:
     name: "Read the archived Windows OTA acceptance error (diagnostic-only)"
     if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'jarvis/desktop-signed-ota-client-1210' && github.event.pull_request.head.repo.full_name == github.repository && github.repository == 'Beykus-Y/BeyGram-Windows'
@@ -118,7 +120,8 @@ jobs:
           'BEYGRAM_OTA_CHANNEL=dev' >> $env:GITHUB_ENV
 
       - name: Restore dependency cache
-        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        id: deps
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
         with:
           path: |
             ${{ github.workspace }}/../ThirdParty
@@ -128,6 +131,15 @@ jobs:
       - name: Prepare dependencies without API credentials
         shell: pwsh
         run: .\beygram\build\build-windows.ps1 -Configuration Release -PrepareOnly
+
+      - name: Save prepared dependencies before the credentialed build
+        if: steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: |
+            ${{ github.workspace }}/../ThirdParty
+            ${{ github.workspace }}/../Libraries/win64
+          key: ${{ steps.deps.outputs.cache-primary-key }}
 
       - name: Build and package Windows x64
         shell: pwsh

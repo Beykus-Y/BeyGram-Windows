@@ -138,6 +138,10 @@ try {
         $ota = '-D "BEYGRAM_OTA_BUILD=%BEYGRAM_OTA_BUILD%" -D "BEYGRAM_OTA_CHANNEL=%BEYGRAM_OTA_CHANNEL%" -D "BEYGRAM_OTA_VERSION=%BEYGRAM_OTA_VERSION%" -D "BEYGRAM_OTA_PUBLIC_KEY_FILE=%BEYGRAM_OTA_PUBLIC_KEY_FILE%"'
     }
     $credentials = '-D TDESKTOP_API_TEST=OFF -D TDESKTOP_BUILD_UPDATE_TESTS=OFF -D "TDESKTOP_API_ID=%BEYGRAM_API_ID%" -D "TDESKTOP_API_HASH=%BEYGRAM_API_HASH%"'
+    # Keep MSBuild and CL from multiplying each other's workers on hosted Windows.
+    $hostedCompile = $env:GITHUB_ACTIONS -ceq 'true'
+    $jobs = if ($hostedCompile) { 1 } else { 3 }
+    $compileLimit = if ($hostedCompile) { '-DBEYGRAM_LIMIT_MSVC_PROCESSES=ON' } else { '-DBEYGRAM_LIMIT_MSVC_PROCESSES=OFF' }
     $testTargets = ''
     if ($OtaVerification) {
         if (-not $env:BEYGRAM_OTA_BUILD -or $env:BEYGRAM_OTA_CHANNEL -cne 'dev') {
@@ -146,13 +150,13 @@ try {
         $credentials = '-D TDESKTOP_API_TEST=ON -D TDESKTOP_BUILD_UPDATE_TESTS=ON'
         $testTargets = ' test_beygram_ota_contract test_beygram_ota_archive'
     }
-    $configure = 'cd /d "{0}\Telegram" && call configure.bat x64 -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON {1} {2}'
+    $configure = 'cd /d "{0}\Telegram" && call configure.bat x64 -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON {1} {2} {3}'
     if ($OtaVerification) {
-        Invoke-InVsEnvironment 'Configure isolated OTA verification' ($configure -f $repo, $credentials, $ota)
+        Invoke-InVsEnvironment 'Configure isolated OTA verification' ($configure -f $repo, $credentials, $ota, $compileLimit)
     } else {
-        Invoke-InVsEnvironment 'Configure Windows x64' ($configure -f $repo, $credentials, $ota) -SuppressOutput
+        Invoke-InVsEnvironment 'Configure Windows x64' ($configure -f $repo, $credentials, $ota, $compileLimit) -SuppressOutput
     }
-    Invoke-InVsEnvironment 'Compile Windows x64' ('"{0}" --build "{1}" --config {2} --target Telegram{3} --parallel 3' -f $cmake, $out, $Configuration, $testTargets)
+    Invoke-InVsEnvironment 'Compile Windows x64' ('"{0}" --build "{1}" --config {2} --target Telegram{3} --parallel {4}' -f $cmake, $out, $Configuration, $testTargets, $jobs)
 } finally {
     $env:BEYGRAM_API_ID = $oldId
     $env:BEYGRAM_API_HASH = $oldHash
