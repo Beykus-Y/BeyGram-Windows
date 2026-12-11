@@ -38,8 +38,11 @@ jobs:
           python3 -c 'import re,sys; b=open(sys.argv[1],"rb").read(); b=re.sub(rb"\x1b\[[0-9;?]*[ -/]*[@-~]",b"",b); sys.stdout.buffer.write(re.sub(rb"[\x00-\x08\x0b-\x1f\x7f]",b"",b))' "$RUNNER_TEMP/desktop-package.raw" > "$RUNNER_TEMP/desktop-package.log"
           marker=$(cat /proc/sys/kernel/random/uuid)
           printf '::stop-commands::%s\n' "$marker"
-          grep -Ein 'error C[0-9]{4}|error LNK[0-9]{4}|error MSB[0-9]{4}|fatal error|CMake Error|Win32 error|Exception|throw |does not exist|not found|paging file|system returned code|was not produced|Compress-Archive|Not enough|File not found' "$RUNNER_TEMP/desktop-package.log" | grep -Eiv 'api.?hash|api.?id|token|password|credential|ghs_|ghp_|-----BEGIN|\.exe /|/d |set "' | tail -n 40 | cut -c1-450 || true
-          grep -Ein 'Prepare native dependencies$|Cache restored|Cache saved|Cache Size|Configure Windows x64$|Compile Windows x64$|Built: |Portable build:' "$RUNNER_TEMP/desktop-package.log" | tail -n 15 | cut -c1-450 || true
+          echo 'First compiler error and OS reason:'
+          grep -Ein 'error C3859|error C1076|system returned code|error (C[0-9]{4}|LNK[0-9]{4}|MSB[0-9]{4})' "$RUNNER_TEMP/desktop-package.log" | grep -Eiv 'api.?hash|api.?id|token|password|credential' | sed -n '1,12p' | cut -c1-350
+          echo 'Cache result and size:'
+          grep -Ein 'Cache (restored|saved|Size|not found|save|entry)|Failed to save|Failed to restore|[0-9]+ of [0-9]+ \(' "$RUNNER_TEMP/desktop-package.log" | grep -Eiv 'api.?hash|api.?id|token|password|credential' | tail -n 12 | cut -c1-350 || true
+          grep -Ein 'Compile Windows x64|BeyGram\\.exe|cmake_pch' "$RUNNER_TEMP/desktop-package.log" | grep -Eiv 'api.?hash|api.?id|token|password|credential|\\/D |\\.exe /' | tail -n 8 | cut -c1-350 || true
           printf '::%s::\n' "$marker"
           exit 1 # Diagnostic-only commit; never merge.
   build:
