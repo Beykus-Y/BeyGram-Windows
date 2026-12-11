@@ -10,12 +10,14 @@ $allowed = @(
     '.github/workflows/windows.yml',
     'beygram/build/build-windows.ps1',
     'beygram/build/ensure-widget-rust.ps1',
+    'beygram/build/windows-compile-options.cmake',
+    'beygram/build/tests/windows-pch/CMakeLists.txt',
     'beygram/build/reuse-first-dev-handoff.ps1'
 )
 $changed = @(git diff --name-only $origin HEAD -- 2>$null)
 $sourceDiff = $LASTEXITCODE -eq 0 -and @($changed | Where-Object { $_ -cnotin $allowed }).Count -eq 0
 $currentBuild = git rev-parse 'HEAD:beygram/build/build-windows.ps1'
-$ok = $sourceDiff -and $LASTEXITCODE -eq 0 -and $currentBuild -ceq 'bef7a6be2d48315d148cdec3c28bf06ee34266d0'
+$ok = $sourceDiff -and $LASTEXITCODE -eq 0 -and $currentBuild -ceq '035c8621cf36ef66914d2a069684c443556efe16'
 if ($ok) {
     # Even though the shared script adds the widget test, require that all of
     # the production -PrepareOnly execution itself is still byte-equivalent.

@@ -43,7 +43,7 @@ jobs:
       - name: Checkout the proposed merge and pinned submodules
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          fetch-depth: 2
+          fetch-depth: 4
           submodules: recursive
           persist-credentials: false
 
@@ -57,7 +57,7 @@ jobs:
           if (!(Test-Path -LiteralPath $vcvars -PathType Leaf)) { throw 'vcvars64.bat not found.' }
           "BEYGRAM_VCVARS=$vcvars" >> $env:GITHUB_ENV
 
-      - name: Verify hosted serial PCH and normal PCH with MSVC (no dependencies)
+      - name: Verify hosted two-worker forced includes and local PCH with MSVC
         shell: pwsh
         timeout-minutes: 8
         run: |
@@ -77,10 +77,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Hosted force-include/PCH check failed.' }
           $serial = Get-Content -Raw -LiteralPath (Join-Path $out 'windows-pch.vcxproj')
           $normal = Get-Content -Raw -LiteralPath (Join-Path $out 'windows-pch-default.vcxproj')
-          if ($serial -cnotmatch '<PrecompiledHeader>(Use|Create)</PrecompiledHeader>' -or
-              $serial -cmatch '<MultiProcessorCompilation>true</MultiProcessorCompilation>' -or
+          if ($serial -cnotmatch '<ForcedIncludeFiles>[^<]*fixture-pch\.h' -or
+              $serial -cmatch '<PrecompiledHeader>(Use|Create)</PrecompiledHeader>' -or
+              $serial -cnotmatch '<MultiProcessorCompilation>true</MultiProcessorCompilation>' -or
+              $serial -cnotmatch '<ProcessorNumber>2</ProcessorNumber>' -or
               $normal -cnotmatch '<PrecompiledHeader>(Use|Create)</PrecompiledHeader>') {
-            throw 'Unexpected generated MSVC flags: hosted should keep PCH without /MP; normal should keep PCH.'
+            throw 'Unexpected MSVC flags: hosted uses /FI and /MP2 without PCH, normal retains PCH.'
           }
 
       - name: Verify the dependency bundle contract on Windows
@@ -171,7 +173,7 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 2
+          fetch-depth: 4
           submodules: recursive
           persist-credentials: false
 
