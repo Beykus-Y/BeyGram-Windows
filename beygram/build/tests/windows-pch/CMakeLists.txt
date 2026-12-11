@@ -15,12 +15,18 @@ if (NOT "/MP" IN_LIST upstream_flags)
 endif ()
 set(BEYGRAM_LIMIT_MSVC_PROCESSES ON)
 include("${beygram_root}/beygram/build/windows-compile-options.cmake")
-get_target_property(hosted_flags common_options INTERFACE_COMPILE_OPTIONS)
-list(FILTER hosted_flags INCLUDE REGEX "^/MP[0-9]*$")
-if (NOT hosted_flags STREQUAL "/MP2")
-    message(FATAL_ERROR "Unexpected hosted compiler flags: ${hosted_flags}")
-endif ()
-file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/main.cpp" "#include <vector>\nint main() { return std::vector<int>{7}.front() == 7 ? 0 : 1; }\n")
+
+# Neither source includes the fixture PCH itself: builds must inject it in
+# both modes. Keep one PCH-using target alongside the low-memory target to
+# detect accidental project-wide disabling.
+set(fixture_header "${CMAKE_CURRENT_BINARY_DIR}/fixture-pch.h")
+file(WRITE "${fixture_header}" "#pragma once\n#include <vector>\ninline int marker() { return std::vector<int>{7}.front(); }\n")
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/main.cpp" "int main() { return marker() == 7 ? 0 : 1; }\n")
 add_executable(windows-pch "${CMAKE_CURRENT_BINARY_DIR}/main.cpp")
 target_link_libraries(windows-pch PRIVATE common_options)
-target_precompile_headers(windows-pch PRIVATE <vector>)
+beygram_target_pch(windows-pch "${fixture_header}")
+
+set(BEYGRAM_LIMIT_MSVC_PROCESSES OFF)
+add_executable(windows-pch-default "${CMAKE_CURRENT_BINARY_DIR}/main.cpp")
+target_link_libraries(windows-pch-default PRIVATE common_options)
+beygram_target_pch(windows-pch-default "${fixture_header}")

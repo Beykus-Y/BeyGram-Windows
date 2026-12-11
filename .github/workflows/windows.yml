@@ -9,6 +9,7 @@ on:
       - '.github/workflows/windows.yml'
       - 'Telegram/build/prepare/**'
       - 'CMakeLists.txt'
+      - 'Telegram/CMakeLists.txt'
       - 'beygram/build/windows-compile-options.cmake'
       - 'beygram/build/tests/windows-pch/**'
       - 'beygram/build/build-windows.ps1'
@@ -22,28 +23,84 @@ permissions:
   contents: read
 
 jobs:
-  package-diagnostic:
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'jarvis/desktop-package-finish-1211' && github.event.pull_request.head.repo.full_name == 'Beykus-Y/BeyGram-Windows' && github.repository == 'Beykus-Y/BeyGram-Windows'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      actions: read
+  prepare-check:
+    name: Windows x64 full production dependency prepare (no secrets)
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.repository == 'Beykus-Y/BeyGram-Windows'
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 360
     steps:
-      - name: Read sanitized compiler errors from the failed DEV job
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Checkout the proposed merge and pinned submodules
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Prepare directories and locate the pinned Visual Studio toolchain
+        shell: pwsh
         run: |
-          set -euo pipefail
-          gh api --allow-escape-sequences "/repos/$GITHUB_REPOSITORY/actions/jobs/149774296448/logs" > "$RUNNER_TEMP/desktop-package.raw"
-          python3 -c 'import re,sys; b=open(sys.argv[1],"rb").read(); b=re.sub(rb"\x1b\[[0-9;?]*[ -/]*[@-~]",b"",b); sys.stdout.buffer.write(re.sub(rb"[\x00-\x08\x0b-\x1f\x7f]",b"",b))' "$RUNNER_TEMP/desktop-package.raw" > "$RUNNER_TEMP/desktop-package.log"
-          marker=$(cat /proc/sys/kernel/random/uuid)
-          printf '::stop-commands::%s\n' "$marker"
-          echo 'First compiler error and OS reason:'
-          echo 'Cache result and size:'
-          sed -n '56938,56962p' "$RUNNER_TEMP/desktop-package.log" | grep -Eiv 'api.?hash|api.?id|token|password|credential|ghs_|ghp_|https?://|usr:' | cut -c1-350
-          grep -Ein 'system returned code|Paging file' "$RUNNER_TEMP/desktop-package.log" | sed -n '1,5p' | cut -c1-350 || true
-          printf '::%s::\n' "$marker"
-          exit 1 # Diagnostic-only commit; never merge.
+          New-Item -ItemType Directory -Force "$env:GITHUB_WORKSPACE\..\ThirdParty" | Out-Null
+          New-Item -ItemType Directory -Force "$env:GITHUB_WORKSPACE\..\Libraries\win64" | Out-Null
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $install = & $vswhere -latest -products '*' -version '[18.0,19.0)' -requires Microsoft.VisualStudio.Component.Windows11SDK.26100 -property installationPath
+          if (-not $install) { throw 'Visual Studio 2026 and SDK 26100 are required.' }
+          $vcvars = Join-Path $install 'VC\Auxiliary\Build\vcvars64.bat'
+          if (!(Test-Path -LiteralPath $vcvars -PathType Leaf)) { throw 'vcvars64.bat not found.' }
+          "BEYGRAM_VCVARS=$vcvars" >> $env:GITHUB_ENV
+
+      - name: Verify hosted serial force-includes and normal PCH with MSVC (no dependencies)
+        shell: pwsh
+        timeout-minutes: 8
+        run: |
+          $vcvars = $env:BEYGRAM_VCVARS
+          $out = Join-Path $env:RUNNER_TEMP 'beygram-pch-check'
+          $testScript = Join-Path $env:RUNNER_TEMP 'beygram-pch-check.cmd'
+          @"
+          @echo off
+          call "$vcvars" -vcvars_ver=14.44 10.0.26100.0 || exit /b 1
+          cmake -S beygram/build/tests/windows-pch -B "$out" -A x64 -T "v143,version=%VCToolsVersion%,host=x64" || exit /b 1
+          cmake --build "$out" --config Release --parallel 1 || exit /b 1
+          "$out\Release\windows-pch.exe" || exit /b 1
+          "$out\Release\windows-pch-default.exe"
+          exit /b %errorlevel%
+          "@ | Set-Content -LiteralPath $testScript -Encoding ascii
+          & cmd.exe /d /c $testScript
+          if ($LASTEXITCODE -ne 0) { throw 'Hosted force-include/PCH check failed.' }
+          $serial = Get-Content -Raw -LiteralPath (Join-Path $out 'windows-pch.vcxproj')
+          $normal = Get-Content -Raw -LiteralPath (Join-Path $out 'windows-pch-default.vcxproj')
+          if ($serial -cnotmatch '<ForcedIncludeFiles>[^<]*fixture-pch\.h' -or
+              $serial -cmatch '<PrecompiledHeader>(Use|Create)</PrecompiledHeader>|<MultiProcessorCompilation>true</MultiProcessorCompilation>' -or
+              $normal -cnotmatch '<PrecompiledHeader>(Use|Create)</PrecompiledHeader>') {
+            throw 'Unexpected generated MSVC flags: hosted should use /FI without PCH or /MP, normal should keep PCH.'
+          }
+
+      - name: Validate the Rust library and bindings before starting Qt/WebRTC
+        shell: cmd
+        timeout-minutes: 45
+        run: |
+          call "%BEYGRAM_VCVARS%" -vcvars_ver=14.44 10.0.26100.0 || exit /b 1
+          if not "%VCToolsVersion:~0,5%"=="14.44" exit /b 1
+          if not "%WindowsSDKVersion:~0,12%"=="10.0.26100.0" exit /b 1
+          call Telegram\build\prepare\win.bat silent patches rust tlottie wallet-engine tinyasr tinylid tmath tmarkdown tdesktop_rust || exit /b 1
+          if not exist "%GITHUB_WORKSPACE%\..\Libraries\win64\tdesktop_rust\out\lib\tdesktop_rust.lib" exit /b 1
+          if not exist "%GITHUB_WORKSPACE%\..\Libraries\win64\tdesktop_rust\out\src\wallet_engine\wallet_engine.cpp" exit /b 1
+
+      - name: Run the same full preparation as the DEV package (no secrets)
+        shell: pwsh
+        run: .\beygram\build\build-windows.ps1 -Configuration Release -PrepareOnly
+
+      - name: Verify the Breakpad client remains built in both configurations
+        shell: pwsh
+        run: |
+          foreach ($config in @('Debug', 'Release')) {
+            $root = Join-Path $env:GITHUB_WORKSPACE "..\Libraries\win64\breakpad\src\out\${config}_x64\obj\client\windows"
+            foreach ($library in @('common.lib', 'crash_generation\crash_generation_client.lib', 'handler\exception_handler.lib')) {
+              $path = Join-Path $root $library
+              if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or (Get-Item -LiteralPath $path).Length -le 0) {
+                throw "Missing or empty Breakpad client library: $path"
+              }
+            }
+          }
+
   build:
     if: github.event_name == 'push' && github.ref == 'refs/heads/DEV' && github.repository == 'Beykus-Y/BeyGram-Windows'
     runs-on: windows-2025-vs2026
@@ -100,13 +157,23 @@ jobs:
           "BEYGRAM_OTA_BUILD=$env:GITHUB_RUN_NUMBER" >> $env:GITHUB_ENV
           'BEYGRAM_OTA_CHANNEL=dev' >> $env:GITHUB_ENV
 
+      - name: Resolve absolute dependency cache paths
+        id: dependency_paths
+        shell: pwsh
+        run: |
+          $root = Split-Path -Parent $env:GITHUB_WORKSPACE
+          $tools = (Get-Item -LiteralPath (Join-Path $root 'ThirdParty')).FullName.Replace('\', '/')
+          $libraries = (Get-Item -LiteralPath (Join-Path $root 'Libraries\win64')).FullName.Replace('\', '/')
+          "tools=$tools" >> $env:GITHUB_OUTPUT
+          "libraries=$libraries" >> $env:GITHUB_OUTPUT
+
       - name: Restore dependency cache
         id: deps
         uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
         with:
           path: |
-            ${{ github.workspace }}/../ThirdParty
-            ${{ github.workspace }}/../Libraries/win64
+            ${{ steps.dependency_paths.outputs.tools }}
+            ${{ steps.dependency_paths.outputs.libraries }}
           key: beygram-win64-vs2026-1444-26100-${{ hashFiles('Telegram/build/prepare/prepare.py', 'Telegram/build/qt_version.py', '.gitmodules') }}
 
       - name: Prepare dependencies without API credentials
@@ -118,8 +185,8 @@ jobs:
         uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
         with:
           path: |
-            ${{ github.workspace }}/../ThirdParty
-            ${{ github.workspace }}/../Libraries/win64
+            ${{ steps.dependency_paths.outputs.tools }}
+            ${{ steps.dependency_paths.outputs.libraries }}
           key: ${{ steps.deps.outputs.cache-primary-key }}
 
       - name: Build and package Windows x64
