@@ -18,4 +18,5 @@ if ($LASTEXITCODE -ne 0 -or -not $sysroot -or
 $cargo = (Get-Command cargo.exe -ErrorAction Stop).Source
 & $cargo "+$toolchain" --version
 if ($LASTEXITCODE -ne 0) { throw 'The hosted Cargo proxy cannot select the pin.' }
+${env:RUSTUP_TOOLCHAIN} = $toolchain
 "RUSTUP_TOOLCHAIN=$toolchain" >> $env:GITHUB_ENV

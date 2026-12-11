@@ -113,10 +113,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Could not verify or restore prepared dependencies.' }
           Remove-Item -LiteralPath $zip -Force
           .\beygram\build\ensure-widget-rust.ps1
-          # GITHUB_ENV is applied on the next step; select the same pin for this one.
-          $selected = Get-Content -LiteralPath $env:GITHUB_ENV | Where-Object { $_ -match '^RUSTUP_TOOLCHAIN=' } | Select-Object -Last 1
-          if (-not $selected) { throw 'The Rust toolchain was not verified.' }
-          $env:RUSTUP_TOOLCHAIN = $selected.Split('=', 2)[1]
           .\beygram\build\build-windows.ps1 -Configuration Release -SkipDependencies -WidgetHelperOnly
 
       - name: Select dependency preparation only if its inputs changed
