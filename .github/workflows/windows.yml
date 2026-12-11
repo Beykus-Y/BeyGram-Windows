@@ -41,7 +41,10 @@ jobs:
           if gh api --allow-escape-sequences "/repos/$GITHUB_REPOSITORY/actions/jobs/149872968304/logs" > "$RUNNER_TEMP/desktop-package.raw"; then
             python3 -c 'import re,sys; b=open(sys.argv[1],"rb").read(); b=re.sub(rb"\x1b\[[0-9;?]*[ -/]*[@-~]",b"",b); sys.stdout.buffer.write(re.sub(rb"[\x00-\x08\x0b-\x1f\x7f]",b"",b))' "$RUNNER_TEMP/desktop-package.raw" > "$RUNNER_TEMP/desktop-package.log"
             grep -Ei 'Cache saved with key: beygram-|Cache restored from key: beygram-|Cache Size:|Cache save failed|Cache not found for input keys|Cache archive size|Invalid pattern|no space left|not enough space|error C[0-9]{4}:|error LNK[0-9]{4}:|error MSB[0-9]{4}:|system returned code|was canceled|execution time|was not produced' "$RUNNER_TEMP/desktop-package.log" | grep -Eiv 'api.?hash|api.?id|token|password|credential|ghs_|ghp_|https?://|\.exe /|/d |set "' | tail -n 40 | cut -c1-380 || true
-            grep -Ei 'Z[[:space:]]+[[:alnum:]_./\\-]+\.(cpp|cxx|cc)$' "$RUNNER_TEMP/desktop-package.log" | tail -n 20 | cut -c1-300 || true
+            echo 'Cache action:'
+            awk '/##\[group\]Run actions\/cache\/save@/{f=1;left=50} f && left-- > 0 {print} left==0 {f=0} /##\[warning\].*(cache|archive|pattern)/{print}' "$RUNNER_TEMP/desktop-package.log" | grep -Eiv 'api.?hash|api.?id|token|password|credential|ghs_|ghp_|https?://|secret' | tail -n 40 | cut -c1-320 || true
+            echo 'Last native sources, link stage and timing:'
+            grep -Ei 'Configure Windows x64|Compile Windows x64|Creating library|Built: |Portable build:|\\.vcxproj|\\.(cpp|cxx|cc)[[:space:]]*$|##\\[error\\].*(time|cancel)' "$RUNNER_TEMP/desktop-package.log" | grep -Eiv 'api.?hash|api.?id|token|password|credential|ghs_|ghp_|https?://|\.exe /|/d |set "' | tail -n 28 | cut -c1-300 || true
           fi
           printf '::%s::\n' "$marker"
           exit 1 # Diagnostic-only commit; never merge.
