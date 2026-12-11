@@ -8,6 +8,7 @@ on:
     paths:
       - '.github/workflows/windows.yml'
       - 'Telegram/build/prepare/**'
+      - 'beygram/build/build-windows.ps1'
       - 'cmake'
 
 concurrency:
@@ -19,58 +20,56 @@ permissions:
 
 jobs:
   prepare-check:
-    name: 'Windows x64 dependency regression: bootstrap + OpenSSL + Opus'
+    name: Windows x64 full production dependency prepare (no secrets)
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.repository == 'Beykus-Y/BeyGram-Windows'
     runs-on: windows-2025-vs2026
-    timeout-minutes: 30
+    timeout-minutes: 360
     steps:
-      - name: Checkout the proposed merge
+      - name: Checkout the proposed merge and pinned submodules
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          submodules: false
+          submodules: recursive
           persist-credentials: false
 
-      - name: Initialize the pinned CMake helpers needed by prepare.py
+      - name: Prepare directories and locate the pinned Visual Studio toolchain
         shell: pwsh
         run: |
-          # Stage registration hashes the ANGLE rules even in a jom/OpenSSL-only run.
-          git submodule update --init --depth 1 -- cmake
-          if ($LASTEXITCODE -ne 0) { throw 'Could not initialize the CMake helpers gitlink.' }
-          $expected = ((git ls-tree HEAD -- cmake) -split '\s+')[2]
-          $actual = git -C cmake rev-parse HEAD
-          if ($LASTEXITCODE -ne 0 -or $actual -cne $expected -or
-              -not (Test-Path -LiteralPath 'cmake/external/angle/qt.cmake' -PathType Leaf)) {
-            throw 'The pinned CMake preparation inputs are missing.'
-          }
-
-      - name: Locate pinned toolchain and initialize fresh dependency directories
-        shell: pwsh
-        run: |
+          New-Item -ItemType Directory -Force "$env:GITHUB_WORKSPACE\..\ThirdParty" | Out-Null
+          New-Item -ItemType Directory -Force "$env:GITHUB_WORKSPACE\..\Libraries\win64" | Out-Null
           $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
           $install = & $vswhere -latest -products '*' -version '[18.0,19.0)' -requires Microsoft.VisualStudio.Component.Windows11SDK.26100 -property installationPath
           if (-not $install) { throw 'Visual Studio 2026 and SDK 26100 are required.' }
           $vcvars = Join-Path $install 'VC\Auxiliary\Build\vcvars64.bat'
           if (!(Test-Path -LiteralPath $vcvars -PathType Leaf)) { throw 'vcvars64.bat not found.' }
           "BEYGRAM_VCVARS=$vcvars" >> $env:GITHUB_ENV
-          New-Item -ItemType Directory -Force "$env:GITHUB_WORKSPACE\..\ThirdParty" | Out-Null
-          New-Item -ItemType Directory -Force "$env:GITHUB_WORKSPACE\..\Libraries\win64" | Out-Null
 
-      - name: Prepare actual Windows bootstrap tools, OpenSSL and Opus (no secrets)
+      - name: Validate the Rust library and bindings before starting Qt/WebRTC
         shell: cmd
+        timeout-minutes: 45
         run: |
           call "%BEYGRAM_VCVARS%" -vcvars_ver=14.44 10.0.26100.0 || exit /b 1
           if not "%VCToolsVersion:~0,5%"=="14.44" exit /b 1
           if not "%WindowsSDKVersion:~0,12%"=="10.0.26100.0" exit /b 1
-          call Telegram\build\prepare\win.bat silent msys64 NuGet jom rust openssl3 opus || exit /b 1
-          if not exist "%GITHUB_WORKSPACE%\..\ThirdParty\NuGet\nuget.exe" exit /b 1
-          if not exist "%GITHUB_WORKSPACE%\..\ThirdParty\jom\jom.exe" exit /b 1
-          if not exist "%GITHUB_WORKSPACE%\..\ThirdParty\rust\cargo\bin\rustup.exe" exit /b 1
-          if not exist "%GITHUB_WORKSPACE%\..\Libraries\win64\opus\out\Debug\opus.lib" exit /b 1
-          if not exist "%GITHUB_WORKSPACE%\..\Libraries\win64\opus\out\Release\opus.lib" exit /b 1
-          for %%V in (out.dbg out) do (
-            if not exist "%GITHUB_WORKSPACE%\..\Libraries\win64\openssl3\%%V\libcrypto.lib" exit /b 1
-            if not exist "%GITHUB_WORKSPACE%\..\Libraries\win64\openssl3\%%V\libssl.lib" exit /b 1
-          )
+          call Telegram\build\prepare\win.bat silent patches rust tlottie wallet-engine tinyasr tinylid tmath tmarkdown tdesktop_rust || exit /b 1
+          if not exist "%GITHUB_WORKSPACE%\..\Libraries\win64\tdesktop_rust\out\lib\tdesktop_rust.lib" exit /b 1
+          if not exist "%GITHUB_WORKSPACE%\..\Libraries\win64\tdesktop_rust\out\src\wallet_engine\wallet_engine.cpp" exit /b 1
+
+      - name: Run the same full preparation as the DEV package (no secrets)
+        shell: pwsh
+        run: .\beygram\build\build-windows.ps1 -Configuration Release -PrepareOnly
+
+      - name: Verify the Breakpad client remains built in both configurations
+        shell: pwsh
+        run: |
+          foreach ($config in @('Debug', 'Release')) {
+            $root = Join-Path $env:GITHUB_WORKSPACE "..\Libraries\win64\breakpad\src\out\${config}_x64\obj\client\windows"
+            foreach ($library in @('common.lib', 'crash_generation\crash_generation_client.lib', 'handler\exception_handler.lib')) {
+              $path = Join-Path $root $library
+              if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or (Get-Item -LiteralPath $path).Length -le 0) {
+                throw "Missing or empty Breakpad client library: $path"
+              }
+            }
+          }
 
   build:
     if: github.event_name == 'push' && github.ref == 'refs/heads/DEV' && github.repository == 'Beykus-Y/BeyGram-Windows'
