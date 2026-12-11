@@ -11,6 +11,7 @@ release = runpy.run_path(str(Path(__file__).with_name("desktop-release.py")))
 ASSET = release["ASSET"]
 STAMP = release["STAMP"]
 HELPER = release["HELPER"]
+D3D_COMPILER = release["D3D_COMPILER"]
 verify = release["verify"]
 SOURCE = "1" * 40
 
@@ -20,13 +21,16 @@ def make_pe(machine):
 
 
 class ValidateRelease(unittest.TestCase):
-    def make_package(self, *, extra_name=None, machine=0x8664, build=1):
+    def make_package(self, *, extra_name=None, machine=0x8664,
+                     d3d_machine=0x8664, build=1):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         package = Path(temp.name) / ASSET
         with zipfile.ZipFile(package, "w") as archive:
             archive.writestr("BeyGram.exe", make_pe(machine))
             archive.writestr(HELPER, make_pe(0x8664))
+            if d3d_machine is not None:
+                archive.writestr(D3D_COMPILER, make_pe(d3d_machine))
             archive.writestr("LEGAL", "license")
             archive.writestr("LICENSE", "license")
             archive.writestr(STAMP, f'{{"build":{build},"version":"0.0.1.0","channel":"dev","source_sha":"{SOURCE}"}}')
@@ -53,6 +57,12 @@ class ValidateRelease(unittest.TestCase):
     def test_rejects_other_executable_architecture(self):
         with self.assertRaisesRegex(ValueError, "x86-64"):
             verify(self.make_package(machine=0x014C), SOURCE, 1)
+
+    def test_requires_bundled_x64_d3d_compiler(self):
+        for byte_machine, message in ((None, "Missing package members"), (0x014C, "not x86-64")):
+            with self.subTest(byte_machine=byte_machine):
+                with self.assertRaisesRegex(ValueError, message):
+                    verify(self.make_package(d3d_machine=byte_machine), SOURCE, 1)
 
     def test_rejects_profiles_other_updaters_and_unsafe_names(self):
         for name in ("tdATA/status", "Updater.exe", "modules/x64/TELEGRAM.EXE",
