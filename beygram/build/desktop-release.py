@@ -12,7 +12,8 @@ import zipfile
 ASSET = "BeyGram-win64-portable.zip"
 STAMP = "beygram-build.json"
 HELPER = "modules/x64/TelegramWidgetHelper.exe"
-REQUIRED = {"BeyGram.exe", "LICENSE", "LEGAL", STAMP, HELPER}
+D3D_COMPILER = "modules/x64/d3d/d3dcompiler_47.dll"
+REQUIRED = {"BeyGram.exe", "LICENSE", "LEGAL", STAMP, HELPER, D3D_COMPILER}
 SAFE_COMPONENT = re.compile(r"[A-Za-z0-9._ -]+")
 
 
@@ -20,7 +21,7 @@ def verify_amd64(archive: zipfile.ZipFile, name: str) -> None:
     with archive.open(name) as stream:
         header = stream.read(64)
         if len(header) != 64 or header[:2] != b"MZ":
-            raise ValueError(f"{name}: not a PE executable")
+            raise ValueError(f"{name}: not a PE image")
         offset = struct.unpack_from("<I", header, 60)[0]
         if not 64 <= offset < 1_048_576:
             raise ValueError(f"{name}: invalid PE header offset")
@@ -63,8 +64,8 @@ def verify(path: Path, source: str, build: int) -> dict:
             stamp["channel"] != "dev" or stamp["source_sha"] != source or
             not re.fullmatch(r"\d{1,5}(\.\d{1,5}){3}", stamp["version"], re.ASCII)):
             raise ValueError("Stale or invalid DEV build stamp")
-        for exe in ("BeyGram.exe", HELPER):
-            verify_amd64(archive, exe)
+        for image in ("BeyGram.exe", HELPER, D3D_COMPILER):
+            verify_amd64(archive, image)
         bad = archive.testzip()
         if bad:
             raise ValueError(f"CRC mismatch: {bad}")
