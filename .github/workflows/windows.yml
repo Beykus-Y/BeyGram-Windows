@@ -40,8 +40,8 @@ jobs:
           printf '::stop-commands::%s\n' "$marker"
           echo 'First compiler error and OS reason:'
           echo 'Cache result and size:'
-          sed -n '56925,56963p' "$RUNNER_TEMP/desktop-package.log" | grep -Ei 'cache|tar.exe|tar: |error|size|disk|upload|reserve' | grep -Eiv 'api.?hash|api.?id|token|password|credential|ghs_|ghp_|https?://|usr:' | cut -c1-350
-          grep -Ei 'system returned code|Paging file|CL.exe.*HostX|HostX.*cl.exe|CXX compiler identification|Architecture of' "$RUNNER_TEMP/desktop-package.log" | grep -Eiv 'api.?hash|api.?id|token|password|credential|\.exe /' | tail -n 25 | cut -c1-350 || true
+          sed -n '56938,56962p' "$RUNNER_TEMP/desktop-package.log" | grep -Eiv 'api.?hash|api.?id|token|password|credential|ghs_|ghp_|https?://|usr:' | cut -c1-350
+          grep -Ein 'system returned code|Paging file' "$RUNNER_TEMP/desktop-package.log" | sed -n '1,5p' | cut -c1-350 || true
           printf '::%s::\n' "$marker"
           exit 1 # Diagnostic-only commit; never merge.
   build:
