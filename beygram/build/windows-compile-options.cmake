@@ -1,7 +1,7 @@
 # The upstream common options use unbounded /MP. In hosted Windows CI, this
 # multiplied MSBuild workers and exhausted commit memory loading Telegram PCHs
 # (C3859 / 1455). Bound CL, and allow the memory-heavy Telegram target to
-# opt into a single compiler with a forced textual stdafx include.
+# opt into a single compiler without losing PCH reuse.
 option(BEYGRAM_LIMIT_MSVC_PROCESSES "Use the bounded Windows MSVC build profile" OFF)
 if (MSVC AND BEYGRAM_LIMIT_MSVC_PROCESSES)
     get_target_property(beygram_common_flags common_options INTERFACE_COMPILE_OPTIONS)
@@ -11,14 +11,12 @@ if (MSVC AND BEYGRAM_LIMIT_MSVC_PROCESSES)
     unset(beygram_common_flags)
 endif ()
 
+
 function(beygram_target_pch target header)
     if (MSVC AND BEYGRAM_LIMIT_MSVC_PROCESSES)
-        # Even with two CL workers, the full Telegram project exhausted its
-        # heap (C1060) before losing the PCH mapping (C3859). This target gets
-        # a single compiler. Keep the same include order without a .pch file.
+        # One CL for this large target. PCH is retained now that the compile
+        # gets a fresh runner and a full six-hour slot, without nested /MP.
         set_property(TARGET ${target} PROPERTY BEYGRAM_MSVC_SERIAL ON)
-        target_compile_options(${target} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:/FI${header}>")
-    else ()
-        target_precompile_headers(${target} PRIVATE "$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:${header}>")
     endif ()
+    target_precompile_headers(${target} PRIVATE "$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:${header}>")
 endfunction()

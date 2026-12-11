@@ -81,7 +81,7 @@ jobs:
           echo "No Telegram release infrastructure referenced."
 
       - name: Verify Desktop release envelope
-        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s beygram/build -p 'test_desktop_release.py'
+        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s beygram/build -p 'test_*.py'
 
       - name: Parse PowerShell build and smoke scripts
         shell: pwsh
