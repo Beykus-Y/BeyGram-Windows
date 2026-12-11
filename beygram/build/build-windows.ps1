@@ -91,6 +91,26 @@ function Invoke-InVsEnvironment {
                 ("$_").Replace($ApiId, '[api id]').Replace($ApiHash, '[api hash]') | Write-Host
             }
         }
+        elseif ($OtaVerification) {
+            # Very large hosted Windows jobs can outgrow log readers. Keep
+            # actual errors discoverable without reprinting a raw compiler log.
+            $notes = [System.Collections.Generic.List[string]]::new()
+            & cmd.exe /d /c $script 2>&1 | ForEach-Object {
+                $line = "$_"
+                $line | Write-Host
+                if ($notes.Count -lt 8 -and $line -match '(error (C[0-9]+|LNK[0-9]+|MSB[0-9]+)|CMake Error|system returned code)' -and
+                        $line -notmatch 'api.?hash|api.?id|token|password|credential|ghs_|ghp_|-----BEGIN|secret') {
+                    $notes.Add($line.Substring(0, [Math]::Min(400, $line.Length)))
+                }
+            }
+            $compileExit = $LASTEXITCODE
+            if ($compileExit -ne 0) {
+                foreach ($note in $notes) {
+                    Write-Host ('::error::' + $note.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A'))
+                }
+                throw "$Stage failed (exit $compileExit)."
+            }
+        }
         else { & cmd.exe /d /c $script }
         if ($LASTEXITCODE -ne 0) { throw "$Stage failed (exit $LASTEXITCODE)." }
     } finally {
