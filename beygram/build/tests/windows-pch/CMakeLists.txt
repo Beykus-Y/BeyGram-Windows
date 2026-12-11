@@ -17,8 +17,7 @@ set(BEYGRAM_LIMIT_MSVC_PROCESSES ON)
 include("${beygram_root}/beygram/build/windows-compile-options.cmake")
 
 # Neither source includes the fixture PCH itself: builds must inject it in
-# both modes. Keep one PCH-using target alongside the low-memory target to
-# detect accidental project-wide disabling.
+# both modes. Keep the second target to ensure /MP changes are target-scoped.
 set(fixture_header "${CMAKE_CURRENT_BINARY_DIR}/fixture-pch.h")
 file(WRITE "${fixture_header}" "#pragma once\n#include <vector>\ninline int marker() { return std::vector<int>{7}.front(); }\n")
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/main.cpp" "int main() { return marker() == 7 ? 0 : 1; }\n")
