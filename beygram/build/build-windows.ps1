@@ -207,12 +207,17 @@ Copy-Item (Join-Path $repo 'LICENSE') $dist
 Copy-Item (Join-Path $repo 'LEGAL') $dist
 
 $compiled = Split-Path -Parent $exe
-$helper = Join-Path $compiled 'modules\x64\TelegramWidgetHelper.exe'
-if (-not (Test-Path -LiteralPath $helper -PathType Leaf)) {
-    throw 'The v7.5.1 x64 widget helper was not produced.'
+# Match the pinned upstream x64 portable layout. ANGLE expects its bundled
+# D3D compiler at this exact path; a system copy is not part of this package.
+foreach ($module in @('modules\x64\TelegramWidgetHelper.exe', 'modules\x64\d3d\d3dcompiler_47.dll')) {
+    $from = Join-Path $compiled $module
+    $to = Join-Path $dist $module
+    if (-not (Test-Path -LiteralPath $from -PathType Leaf)) {
+        throw "The required x64 runtime module was not produced: $module"
+    }
+    New-Item -ItemType Directory -Force (Split-Path -Parent $to) | Out-Null
+    Copy-Item -LiteralPath $from -Destination $to
 }
-New-Item -ItemType Directory -Force (Join-Path $dist 'modules\x64') | Out-Null
-Copy-Item -LiteralPath $helper -Destination (Join-Path $dist 'modules\x64')
 Get-ChildItem -LiteralPath $compiled -Filter '*.dll' -File | Copy-Item -Destination $dist
 
 $windeployqt = Join-Path $qtDir 'bin\windeployqt.exe'
