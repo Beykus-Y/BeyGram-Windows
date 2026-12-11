@@ -13,6 +13,14 @@ on:
       - 'beygram/build/windows-compile-options.cmake'
       - 'beygram/build/tests/windows-pch/**'
       - 'beygram/build/build-windows.ps1'
+      - 'beygram/build/ensure-widget-rust.ps1'
+      - 'beygram/build/reuse-first-dev-handoff.ps1'
+      - 'Telegram/cmake/lib_widget_helper_rust.cmake'
+      - 'Telegram/cmake/build_widget_helper_rust.cmake'
+      - 'Telegram/cmake/telegram_widget_helper.cmake'
+      - 'Telegram/ThirdParty/twidget'
+      - 'Telegram/ThirdParty/nova-safe'
+      - 'Telegram/ThirdParty/widget-sandbox'
       - 'beygram/build/prepare-handoff.py'
       - 'beygram/build/test_prepare_handoff.py'
       - '.gitmodules'
@@ -48,11 +56,9 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
-      - name: Prepare directories and locate the pinned Visual Studio toolchain
+      - name: Locate the pinned Visual Studio toolchain
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force "$env:GITHUB_WORKSPACE\..\ThirdParty" | Out-Null
-          New-Item -ItemType Directory -Force "$env:GITHUB_WORKSPACE\..\Libraries\win64" | Out-Null
           $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
           $install = & $vswhere -latest -products '*' -version '[18.0,19.0)' -requires Microsoft.VisualStudio.Component.Windows11SDK.26100 -property installationPath
           if (-not $install) { throw 'Visual Studio 2026 and SDK 26100 are required.' }
@@ -90,6 +96,34 @@ jobs:
         shell: pwsh
         run: python -m unittest discover -s beygram/build -p 'test_prepare_handoff.py'
 
+      - name: Identify the reusable first DEV handoff
+        id: previous
+        shell: pwsh
+        run: .\beygram\build\reuse-first-dev-handoff.ps1
+
+      - name: Restore proven DEV dependencies for this compile-only PR check
+        id: previous_cache
+        if: steps.previous.outputs.key != ''
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: ${{ runner.temp }}/beygram-prepare-handoff
+          key: ${{ steps.previous.outputs.key }}
+
+      - name: Verify the exact DEV dependency cache and compile the actual Windows widget helper
+        if: steps.previous_cache.outputs.cache-hit == 'true'
+        shell: pwsh
+        timeout-minutes: 30
+        env:
+          DEPENDENCY_SHA256: ${{ steps.previous.outputs.sha256 }}
+        run: |
+          $root = Split-Path -Parent $env:GITHUB_WORKSPACE
+          $zip = Join-Path $env:RUNNER_TEMP 'beygram-prepare-handoff\inputs.zip'
+          python beygram/build/prepare-handoff.py restore $root $zip --sha256 $env:DEPENDENCY_SHA256
+          if ($LASTEXITCODE -ne 0) { throw 'Could not verify or restore prepared dependencies.' }
+          Remove-Item -LiteralPath $zip -Force
+          .\beygram\build\ensure-widget-rust.ps1
+          .\beygram\build\build-windows.ps1 -Configuration Release -SkipDependencies -WidgetHelperOnly
+
       - name: Select dependency preparation only if its inputs changed
         id: changed_dependencies
         shell: pwsh
@@ -119,10 +153,12 @@ jobs:
           "needed=$($needed.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
 
       - name: Validate the Rust library and bindings before starting Qt/WebRTC
-        if: steps.changed_dependencies.outputs.needed == 'true'
+        if: steps.changed_dependencies.outputs.needed == 'true' && steps.previous_cache.outputs.cache-hit != 'true'
         shell: cmd
         timeout-minutes: 45
         run: |
+          if not exist "%GITHUB_WORKSPACE%\..\ThirdParty" mkdir "%GITHUB_WORKSPACE%\..\ThirdParty"
+          if not exist "%GITHUB_WORKSPACE%\..\Libraries\win64" mkdir "%GITHUB_WORKSPACE%\..\Libraries\win64"
           call "%BEYGRAM_VCVARS%" -vcvars_ver=14.44 10.0.26100.0 || exit /b 1
           if not "%VCToolsVersion:~0,5%"=="14.44" exit /b 1
           if not "%WindowsSDKVersion:~0,12%"=="10.0.26100.0" exit /b 1
@@ -131,12 +167,12 @@ jobs:
           if not exist "%GITHUB_WORKSPACE%\..\Libraries\win64\tdesktop_rust\out\src\wallet_engine\wallet_engine.cpp" exit /b 1
 
       - name: Run the same full preparation as the DEV package (no secrets)
-        if: steps.changed_dependencies.outputs.needed == 'true'
+        if: steps.changed_dependencies.outputs.needed == 'true' && steps.previous_cache.outputs.cache-hit != 'true'
         shell: pwsh
         run: .\beygram\build\build-windows.ps1 -Configuration Release -PrepareOnly
 
       - name: Verify the Breakpad client remains built in both configurations
-        if: steps.changed_dependencies.outputs.needed == 'true'
+        if: steps.changed_dependencies.outputs.needed == 'true' && steps.previous_cache.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
           foreach ($config in @('Debug', 'Release')) {
@@ -157,19 +193,50 @@ jobs:
     timeout-minutes: 8
     permissions:
       actions: read
+      contents: read
     outputs:
       key: ${{ steps.receipt.outputs.key }}
       sha256: ${{ steps.receipt.outputs.sha256 }}
     steps:
-      - name: Require the matching DEV package and its successful read-only handoff
+      - name: Checkout the exact trusted DEV base for the receipt verifier
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 2
+          submodules: false
+          persist-credentials: false
+
+      - name: Load the proven first DEV dependency receipt (if still compatible)
+        id: warm
+        shell: pwsh
+        run: ./beygram/build/reuse-first-dev-handoff.ps1
+
+      - name: Verify the matching DEV source and read-only handoff
         id: receipt
         env:
           GH_TOKEN: ${{ github.token }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
+          WARM_KEY: ${{ steps.warm.outputs.key }}
+          WARM_SHA256: ${{ steps.warm.outputs.sha256 }}
         run: |
           set -euo pipefail
           [[ "$PR_BASE" =~ ^[0-9a-f]{40}$ ]]
           repo="/repos/$GITHUB_REPOSITORY"
+          if [[ -n "$WARM_KEY" || -n "$WARM_SHA256" ]]; then
+            [[ "$WARM_KEY" =~ ^beygram-win-build-handoff-v1-([0-9]+)-([0-9]+)-([0-9a-f]{40})$ ]]
+            origin_run="${BASH_REMATCH[1]}"
+            origin_attempt="${BASH_REMATCH[2]}"
+            origin_sha="${BASH_REMATCH[3]}"
+            [[ "$WARM_SHA256" =~ ^[0-9a-f]{64}$ ]]
+            origin="$(gh api "$repo/actions/runs/$origin_run")"
+            jq -e --arg sha "$origin_sha" '.head_sha == $sha and .head_branch == "DEV" and .event == "push"' <<< "$origin" >/dev/null
+            jobs="$(gh api "$repo/actions/runs/$origin_run/attempts/$origin_attempt/jobs?per_page=50")"
+            jq -e 'any(.jobs[]; .name == "prepare" and .conclusion == "success" and any(.steps[]; .name == "Verify the exact dependency cache key was written" and .conclusion == "success"))' <<< "$jobs" >/dev/null
+            jq -e 'any(.jobs[]; .name == "build" and any(.steps[]; .name == "Verify and unpack prepared dependencies before receiving credentials" and .conclusion == "success"))' <<< "$jobs" >/dev/null
+            printf 'key=%s\nsha256=%s\n' "$WARM_KEY" "$WARM_SHA256" >> "$GITHUB_OUTPUT"
+            echo "Verified the compatible, read-only dependency receipt from DEV run $origin_run, attempt $origin_attempt."
+            exit 0
+          fi
           run="$(gh api "$repo/actions/workflows/windows.yml/runs?branch=DEV&event=push&head_sha=$PR_BASE&per_page=20" |
             jq -r --arg base "$PR_BASE" '.workflow_runs | map(select(.head_sha == $base and .head_branch == "DEV" and .event == "push" and .conclusion == "success")) | first // empty | [.id, .run_attempt] | @tsv')"
           if ! [[ "$run" =~ ^[0-9]+[[:space:]][0-9]+$ ]]; then
@@ -197,11 +264,14 @@ jobs:
           echo "Verified the read-only dependency receipt from DEV run $run_id, attempt $attempt."
 
   ota-acceptance:
-    name: Windows signed offline OTA A-to-B (no secrets)
+    name: Windows signed OTA verification (no secrets)
     needs: ota-handoff
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.repository == 'Beykus-Y/BeyGram-Windows'
     runs-on: windows-2025-vs2026
     timeout-minutes: 360
+    permissions:
+      actions: read
+      contents: read
     env:
       BEYGRAM_EXACT_SOURCE: ${{ github.event.pull_request.head.sha }}
     steps:
@@ -236,7 +306,46 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Prepared Python is incompatible with the receiving runner.' }
           Remove-Item -LiteralPath $zip -Force
 
+
+      - name: Install and verify the same pinned Rust and rust-src used by DEV
+        shell: pwsh
+        run: .\beygram\build\ensure-widget-rust.ps1
+
+      - name: Check whether the first verified DEV ZIP has shipped
+        id: first_zip
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$PR_BASE" =~ ^[0-9a-f]{40}$ ]]
+          repo="/repos/$GITHUB_REPOSITORY"
+          run="$(gh api "$repo/actions/workflows/windows.yml/runs?branch=DEV&event=push&head_sha=$PR_BASE&per_page=20" |
+            jq -r --arg base "$PR_BASE" '.workflow_runs | map(select(.head_sha == $base and .head_branch == "DEV" and .event == "push" and .conclusion == "success")) | first // empty | [.id, .run_attempt] | @tsv')"
+          if ! [[ "$run" =~ ^[0-9]+[[:space:]][0-9]+$ ]]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          read -r run_id attempt <<< "$run"
+          jobs="$(gh api "$repo/actions/runs/$run_id/attempts/$attempt/jobs?per_page=50")"
+          jq -e 'any(.jobs[]; .name == "publish" and .conclusion == "success")' <<< "$jobs" >/dev/null
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: Run Windows OTA unit and Rust widget checks without compiling Telegram
+        if: steps.first_zip.outputs.ready == 'false'
+        shell: pwsh
+        run: .\beygram\build\verify-ota-windows.ps1 -ComponentOnly
+
+      - name: Keep the full A-to-B gate pending until DEV is downloadable
+        if: steps.first_zip.outputs.ready == 'false'
+        shell: bash
+        run: |
+          echo "::error::Windows component verification passed. Full signed A-to-B was not run; retry this job after the first DEV ZIP is published."
+          exit 1
+
       - name: Verify real signed Windows A-to-B with an isolated account and ephemeral key
+        if: steps.first_zip.outputs.ready == 'true'
         shell: pwsh
         run: .\beygram\build\verify-ota-windows.ps1
 
@@ -245,13 +354,14 @@ jobs:
     runs-on: windows-2025-vs2026
     timeout-minutes: 360
     outputs:
-      handoff_key: ${{ steps.bundle.outputs.key }}
-      handoff_sha: ${{ steps.bundle.outputs.sha256 }}
+      handoff_key: ${{ steps.reused.outputs.key || steps.bundle.outputs.key }}
+      handoff_sha: ${{ steps.reused.outputs.sha256 || steps.bundle.outputs.sha256 }}
     steps:
       - name: Checkout exact DEV source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           ref: ${{ github.sha }}
+          fetch-depth: 2
           submodules: recursive
           persist-credentials: false
 
@@ -273,11 +383,38 @@ jobs:
           New-Item -ItemType Directory -Force "$env:GITHUB_WORKSPACE\..\ThirdParty" | Out-Null
           New-Item -ItemType Directory -Force "$env:GITHUB_WORKSPACE\..\Libraries\win64" | Out-Null
 
+      - name: Identify the reusable first DEV handoff
+        id: previous
+        shell: pwsh
+        run: .\beygram\build\reuse-first-dev-handoff.ps1
+
+      - name: Look up a same-input prepared DEV archive before rebuilding dependencies
+        id: previous_cache
+        if: steps.previous.outputs.key != ''
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: ${{ runner.temp }}/beygram-prepare-handoff
+          key: ${{ steps.previous.outputs.key }}
+          lookup-only: true
+
+      - name: Select the verified warm artifact identity
+        id: reused
+        if: steps.previous_cache.outputs.cache-hit == 'true'
+        shell: pwsh
+        env:
+          CACHE_KEY: ${{ steps.previous.outputs.key }}
+          DEPENDENCY_SHA256: ${{ steps.previous.outputs.sha256 }}
+        run: |
+          "key=$env:CACHE_KEY" >> $env:GITHUB_OUTPUT
+          "sha256=$env:DEPENDENCY_SHA256" >> $env:GITHUB_OUTPUT
+
       - name: Prepare dependencies without API credentials
+        if: steps.previous_cache.outputs.cache-hit != 'true'
         shell: pwsh
         run: .\beygram\build\build-windows.ps1 -Configuration Release -PrepareOnly
 
       - name: Pack only the prepared build inputs (hard limit 8 GiB)
+        if: steps.previous_cache.outputs.cache-hit != 'true'
         id: bundle
         shell: pwsh
         run: |
@@ -290,12 +427,14 @@ jobs:
           "sha256=$digest" >> $env:GITHUB_OUTPUT
 
       - name: Save prepared dependency handoff for this DEV run
+        if: steps.previous_cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
         with:
           path: ${{ runner.temp }}/beygram-prepare-handoff
           key: ${{ steps.bundle.outputs.key }}
 
       - name: Require an actual dependency cache receipt
+        if: steps.previous_cache.outputs.cache-hit != 'true'
         id: receipt
         uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
         with:
@@ -305,6 +444,7 @@ jobs:
           fail-on-cache-miss: true
 
       - name: Verify the exact dependency cache key was written
+        if: steps.previous_cache.outputs.cache-hit != 'true'
         shell: pwsh
         env:
           CACHE_HIT: ${{ steps.receipt.outputs.cache-hit }}
@@ -361,6 +501,11 @@ jobs:
           & (Join-Path $root 'ThirdParty\python\Scripts\python.exe') --version
           if ($LASTEXITCODE -ne 0) { throw 'Prepared Python is incompatible with the receiving runner.' }
           Remove-Item -LiteralPath $zip -Force
+
+      - name: Restore the pinned widget Rust toolchain and rust-src
+        shell: pwsh
+        timeout-minutes: 10
+        run: .\beygram\build\ensure-widget-rust.ps1
 
       - name: Check production API credentials before app compilation
         shell: pwsh

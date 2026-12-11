@@ -86,7 +86,7 @@ jobs:
       - name: Parse PowerShell build and smoke scripts
         shell: pwsh
         run: |
-          $scripts = @('beygram/build/build-windows.ps1', 'beygram/build/smoke-test.ps1')
+          $scripts = @('beygram/build/build-windows.ps1', 'beygram/build/smoke-test.ps1', 'beygram/build/ensure-widget-rust.ps1', 'beygram/build/reuse-first-dev-handoff.ps1')
           if (Test-Path -LiteralPath 'beygram/build/verify-ota-windows.ps1') {
             $scripts += 'beygram/build/verify-ota-windows.ps1'
           }

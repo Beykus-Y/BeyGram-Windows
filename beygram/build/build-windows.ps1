@@ -25,7 +25,9 @@ param(
     [switch]$Fresh,
     [switch]$PortableOnly,
     [switch]$OtaVerification,
-    [switch]$PrepareOnly
+    [switch]$OtaTestsOnly,
+    [switch]$PrepareOnly,
+    [switch]$WidgetHelperOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -38,7 +40,8 @@ $version = (Select-String -Path $versionFile -Pattern '^BeyGramVersion\s+(.+)$')
 $qtVersion = '6.12.0'
 $env:QT = $qtVersion
 
-if ($OtaVerification -and ($env:GITHUB_ACTIONS -cne 'true' -or
+if ($OtaTestsOnly -and -not $OtaVerification) { throw 'OTA component mode requires isolated verification.' }
+if ($OtaVerification -and ($WidgetHelperOnly -or $env:GITHUB_ACTIONS -cne 'true' -or
         $env:GITHUB_EVENT_NAME -cne 'pull_request' -or $env:GITHUB_REPOSITORY -cne 'Beykus-Y/BeyGram-Windows' -or
         -not $PortableOnly -or $UseTestCredentials -or $ApiId -or $ApiHash)) {
     throw 'OTA verification is isolated to the repository pull-request runner without production API credentials.'
@@ -50,7 +53,10 @@ if ($UseTestCredentials) {
     $ApiId = '17349'
     $ApiHash = '344583e45741c457fe1862106095a5eb'
 }
-if (-not $PrepareOnly -and -not $OtaVerification -and ($ApiId -cnotmatch '^[1-9]\d{0,9}$' -or $ApiHash -cnotmatch '^[0-9a-fA-F]{32}$')) {
+if ($WidgetHelperOnly -and (-not $SkipDependencies -or $PrepareOnly -or $PortableOnly)) {
+    throw 'WidgetHelperOnly is a non-distributable test and requires SkipDependencies.'
+}
+if (-not $PrepareOnly -and -not $WidgetHelperOnly -and -not $OtaVerification -and ($ApiId -cnotmatch '^[1-9]\d{0,9}$' -or $ApiHash -cnotmatch '^[0-9a-fA-F]{32}$')) {
     throw 'Telegram API credentials are missing. Pass -ApiId/-ApiHash, set BEYGRAM_API_ID/BEYGRAM_API_HASH, or use -UseTestCredentials for a local test build.'
 }
 
@@ -120,6 +126,42 @@ if ($Fresh -and (Test-Path -LiteralPath $out)) {
     Remove-Item -Recurse -Force -LiteralPath $out
 }
 
+function Build-VerifiedWidgetHelper {
+    Invoke-InVsEnvironment 'Compile and link the Windows x64 widget helper' ('"{0}" --build "{1}" --config {2} --target TelegramWidgetHelper --parallel 1' -f $cmake, $out, $Configuration)
+    $knownRelative = 'modules\x64\TelegramWidgetHelper.exe'
+    $candidates = @(
+        (Join-Path $out (Join-Path $Configuration $knownRelative)),
+        (Join-Path $out $knownRelative)
+    )
+    $exe = $candidates | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+    if (-not $exe -or (Get-Item -LiteralPath $exe).Length -le 64) {
+        throw 'The Windows x64 widget helper was not linked.'
+    }
+    # Require a real PE/AMD64 product, not just Cargo success or a stamp.
+    $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($exe))
+    try {
+        if ($reader.ReadUInt16() -ne 0x5a4d) { throw 'Widget helper is not a PE image.' }
+        $reader.BaseStream.Position = 60
+        $offset = $reader.ReadUInt32()
+        if ($offset -lt 64 -or $offset -gt ($reader.BaseStream.Length - 6)) {
+            throw 'Invalid widget helper PE header position.'
+        }
+        $reader.BaseStream.Position = $offset
+        if ($reader.ReadUInt32() -ne 0x4550 -or $reader.ReadUInt16() -ne 0x8664) {
+            throw 'Widget helper is not x86-64.'
+        }
+    } finally { $reader.Dispose() }
+    Write-Host ('Verified actual TelegramWidgetHelper.exe: {0} bytes' -f (Get-Item -LiteralPath $exe).Length)
+}
+
+if ($WidgetHelperOnly) {
+    # Never compile Telegram or package anything with this CMake test profile.
+    $configureWidget = 'cd /d "{0}\Telegram" && call configure.bat x64 -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON -D TDESKTOP_API_TEST=ON -DBEYGRAM_LIMIT_MSVC_PROCESSES=ON'
+    Invoke-InVsEnvironment 'Configure the compile-only widget test' ($configureWidget -f $repo)
+    Build-VerifiedWidgetHelper
+    return
+}
+
 $oldId, $oldHash, $oldOtaVersion = $env:BEYGRAM_API_ID, $env:BEYGRAM_API_HASH, $env:BEYGRAM_OTA_VERSION
 try {
     $env:BEYGRAM_API_ID = $ApiId
@@ -165,6 +207,8 @@ try {
             Write-Output "PASS: $target"
         }
     }
+    if ($hostedCompile) { Build-VerifiedWidgetHelper }
+    if ($OtaTestsOnly) { return }
     Invoke-InVsEnvironment 'Compile Windows x64' ('"{0}" --build "{1}" --config {2} --target Telegram --parallel {3}' -f $cmake, $out, $Configuration, $jobs)
 } finally {
     $env:BEYGRAM_API_ID = $oldId

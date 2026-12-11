@@ -59,10 +59,13 @@ watch cache size until a safe retention policy is added.
 
 The PR checks compile and run the exact portable manifest verifier on Ubuntu
 without the Windows SDK; this is a fast contract check, not a Windows build.
-The Windows PR acceptance waits for the exact base's successful DEV ZIP and
-verified native dependency receipt. It restores that cache read-only and gets a
-separate Windows time budget; it never falls back to cold preparation or writes
-a production cache. The test job runs test_beygram_ota_contract and
+The Windows PR job can use a prior verified DEV cache if the exact trusted
+base proves its native preparation recipe matches. It verifies the original
+source, receiving job and SHA-256, restores read-only and uses the same pinned
+Rust with rust-src. Before the first downloadable DEV ZIP it only builds/runs
+the small Windows checks and the widget helper, not Telegram. Full A-to-B waits
+for the exact base to publish and has a fresh Windows time budget. No cold
+fallback or production cache writes are allowed. The test job runs test_beygram_ota_contract and
 test_beygram_ota_archive with TDESKTOP_BUILD_UPDATE_TESTS=ON, followed by
 two authenticated versions in an offline non-admin profile on the disposable
 GitHub runner. It generates an ephemeral key and publishes no artifacts. The

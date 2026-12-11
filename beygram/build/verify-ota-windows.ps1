@@ -5,7 +5,8 @@ param(
     [ValidateSet('Runner', 'IsolatedUser')]
     [string]$Mode = 'Runner',
     [string]$Fixture,
-    [string]$ExpectedLocalAppData
+    [string]$ExpectedLocalAppData,
+    [switch]$ComponentOnly
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -121,6 +122,11 @@ try {
     $env:BEYGRAM_OTA_CHANNEL = 'dev'
     $env:BEYGRAM_OTA_BUILD = '42'
     $build = Join-Path $repo 'beygram\build\build-windows.ps1'
+    if ($ComponentOnly) {
+        & $build -Configuration Release -SkipDependencies -PortableOnly -OtaVerification -OtaTestsOnly
+        Write-Output 'PASS: Windows OTA contract, archive, and widget helper; the Telegram client was not built.'
+        return
+    }
     & $build -Configuration Release -SkipDependencies -PortableOnly -OtaVerification
     $archive = Join-Path $repo 'dist\BeyGram-win64-portable.zip'
     $old = Join-Path $fixtureRoot 'old'
