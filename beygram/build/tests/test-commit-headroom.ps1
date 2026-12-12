@@ -73,14 +73,28 @@ Assert-BeygramSpikeTrue ($null -eq (ConvertTo-BeygramFilesystemCode -DriveFormat
 Assert-BeygramSpikeTrue ($null -eq (ConvertTo-BeygramFilesystemCode -DriveFormat 'exFAT')) 'exFAT was given a filesystem code.'
 Assert-BeygramSpikeTrue ($null -eq (ConvertTo-BeygramFilesystemCode -DriveFormat '')) 'An empty filesystem format was given a code.'
 
-# Failure stages map only to allowlisted uppercase codes.
-foreach ($stage in @('guard_context', 'size', 'accept_switch', 'disk_before', 'disk_after',
-        'native_init', 'native_counters_before', 'native_counters_after', 'create_pagefile', 'unknown-stage')) {
-    $code = Get-BeygramActivationErrorCode -Stage $stage
-    Assert-BeygramSpikeTrue ($code -cmatch '^[A-Z_]+$') "Stage $stage did not map to an allowlisted code."
+# Assert the finite stage-to-code contract, not just a character pattern.
+# In particular, SIZE_NOT_FIXED_32 intentionally includes digits.
+$expectedFailureCodes = [ordered]@{
+    guard_context          = 'GUARD_CONTEXT_DENIED'
+    size                   = 'SIZE_NOT_FIXED_32'
+    accept_switch          = 'ACCEPT_SWITCH_MISSING'
+    active_pagefiles_before = 'ACTIVE_PAGEFILES_UNAVAILABLE'
+    active_pagefiles_after  = 'ACTIVE_PAGEFILES_UNAVAILABLE'
+    disk_before            = 'DISK_SAFETY_FAILED'
+    disk_after             = 'DISK_SAFETY_FAILED'
+    native_init            = 'NATIVE_INIT_FAILED'
+    native_counters_before = 'NATIVE_COUNTERS_FAILED'
+    native_counters_after  = 'NATIVE_COUNTERS_FAILED'
+    create_pagefile        = 'CREATE_PAGEFILE_FAILED'
+    'unknown-stage'        = 'ACTIVATION_FAILED'
+    ''                     = 'ACTIVATION_FAILED'
 }
-Assert-BeygramSpikeTrue ((Get-BeygramActivationErrorCode -Stage 'guard_context') -ceq 'GUARD_CONTEXT_DENIED') 'Guard failure code changed.'
-Assert-BeygramSpikeTrue ((Get-BeygramActivationErrorCode -Stage 'create_pagefile') -ceq 'CREATE_PAGEFILE_FAILED') 'Create failure code changed.'
+foreach ($entry in $expectedFailureCodes.GetEnumerator()) {
+    $code = Get-BeygramActivationErrorCode -Stage $entry.Key
+    Assert-BeygramSpikeTrue ($code -is [string] -and $code -ceq $entry.Value) `
+        "Unexpected activation error code for stage '$($entry.Key)'."
+}
 
 # Drive decision: enough free space for size + reserve, no active pagefile
 # on the volume, largest free space wins. Only fixed NTFS/ReFS volumes are
