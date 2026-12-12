@@ -6,7 +6,8 @@ param(
     [string]$Mode = 'Runner',
     [string]$Fixture,
     [string]$ExpectedLocalAppData,
-    [switch]$ComponentOnly
+    [switch]$ComponentOnly,
+    [switch]$DnsLinkProbe
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -28,6 +29,56 @@ function Stop-FixtureApp([Diagnostics.Process]$Process) {
     $signal = Start-Process -FilePath $Process.Path -ArgumentList '-quit' -PassThru
     if (-not $Process.WaitForExit(15000)) { $Process.Kill(); $Process.WaitForExit() }
     if (-not $signal.WaitForExit(3000)) { $signal.Kill(); $signal.WaitForExit() }
+}
+
+function Test-QtDnsLink([string]$Repo) {
+    $telemetry = Join-Path $Repo 'beygram\build\telemetry.ps1'
+    . $telemetry
+    $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+    $vs = & $vswhere -latest -products '*' -version '[18.0,19.0)' -requires Microsoft.VisualStudio.Component.Windows11SDK.26100 -property installationPath
+    if ($LASTEXITCODE -ne 0 -or -not $vs) { throw 'No pinned VS installation for the Qt DNS link probe.' }
+    $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
+    if (-not (Test-Path -LiteralPath $vcvars -PathType Leaf)) { throw 'No pinned VS environment for the Qt DNS link probe.' }
+    $cmake = (Get-Command cmake.exe -ErrorAction Stop).Source
+    $out = Join-Path $Repo 'out'
+    $batch = Join-Path $env:RUNNER_TEMP ('beygram-ota-dns-' + [guid]::NewGuid().ToString('N') + '.cmd')
+    try {
+        foreach ($target in 'beygram_ota_dns_link_baseline', 'beygram_ota_dns_link_fixed') {
+            # Same compiler, configuration, sources and dependencies on both
+            # routes. Only dnsapi.lib differs; never print native text.
+            @('@echo off',
+                ('call "{0}" -vcvars_ver=14.44 10.0.26100.0 || exit /b 1' -f $vcvars),
+                'if not "%VCToolsVersion:~0,5%"=="14.44" exit /b 1',
+                'if not "%WindowsSDKVersion:~0,12%"=="10.0.26100.0" exit /b 1',
+                ('"{0}" --build "{1}" --config Release --target {2} --parallel 1' -f $cmake, $out, $target),
+                'exit /b %errorlevel%') | Set-Content -LiteralPath $batch -Encoding ascii
+            $records = @(Invoke-BeygramRestrictedCommand -BatchPath $batch -OtaTestLinkDetail 6>&1)
+            $native = $records[-1]
+            $messages = @($records | Where-Object { $_ -is [Management.Automation.InformationRecord] } |
+                ForEach-Object { [string]$_ })
+            if ($target -ceq 'beygram_ota_dns_link_baseline') {
+                $knownImports = @($messages | Where-Object {
+                    $_ -cmatch '^BEYGRAM_OTA_TEST_LINK_SYMBOL LNK(?:2001|2019) __imp_(?:DnsQuery_W|DnsRecordListFree|DnsFree|DnsWriteQuestionToBuffer_W|DnsExtractRecordsFromMessage_W)$'
+                })
+                if ($native.ExitCode -eq 0 -or -not $knownImports.Count) {
+                    $messages | Write-Output
+                    throw 'The unchanged Qt link did not reproduce a missing DNSAPI import.'
+                }
+                $knownImports | Write-Output
+                Write-Output 'BEYGRAM_OTA_DNS_BASELINE_REPRODUCED'
+            } elseif ($native.ExitCode -ne 0) {
+                $messages | Write-Output
+                throw 'Adding dnsapi.lib did not produce the real Qt DNS executable.'
+            }
+        }
+        $fixed = Join-Path $out 'Release\beygram_ota_dns_link_fixed.exe'
+        if (-not (Test-Path -LiteralPath $fixed -PathType Leaf)) { throw 'No linked Qt DNS probe executable.' }
+        & $fixed
+        if ($LASTEXITCODE -ne 0) { throw 'The linked Qt DNS client did not start correctly.' }
+        Write-Output 'BEYGRAM_OTA_DNS_LINK_FIX_PASSED'
+    } finally {
+        Remove-Item -LiteralPath $batch -Force -ErrorAction SilentlyContinue
+    }
 }
 
 if ($Mode -eq 'IsolatedUser') {
@@ -122,8 +173,9 @@ try {
     $env:BEYGRAM_OTA_CHANNEL = 'dev'
     $env:BEYGRAM_OTA_BUILD = '42'
     $build = Join-Path $repo 'beygram\build\build-windows.ps1'
-    if ($ComponentOnly) {
+    if ($ComponentOnly -or $DnsLinkProbe) {
         & $build -Configuration Release -SkipDependencies -PortableOnly -OtaVerification -OtaTestsOnly
+        if ($DnsLinkProbe) { Test-QtDnsLink -Repo $repo }
         Write-Output 'PASS: Windows OTA contract, archive, and widget helper; the Telegram client was not built.'
         return
     }

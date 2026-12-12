@@ -223,10 +223,10 @@ function ConvertTo-BeygramOtaTestLinkDetail {
 
     # Only for the non-distributable OTA test build. Never forward a native
     # line, source/response-file path, demangled message, or referring symbol.
-    if ($Line -cmatch '\berror (LNK2001|LNK2019): unresolved external symbol.+?\(((?:__imp_)?\?[A-Za-z0-9_?$@]{1,159})\)(?: referenced in function | \[|$)') {
+    if ($Line -cmatch '\berror (LNK2001|LNK2019): unresolved external symbol[ \t]+(?:"[^"\r\n]{1,2048}"[ \t]+)?\(((?:__imp_)?(?:\?[A-Za-z0-9_?$@]{1,159}|[A-Za-z_][A-Za-z0-9_]{0,119}))\)(?: referenced in function | \[|$)') {
         return "BEYGRAM_OTA_TEST_LINK_SYMBOL $($Matches[1]) $($Matches[2])"
     }
-    if ($Line -cmatch '\berror (LNK2001|LNK2019): unresolved external symbol ((?:__imp_)?[A-Za-z_][A-Za-z0-9_]{0,119})(?: referenced in function | \[|$)') {
+    if ($Line -cmatch '\berror (LNK2001|LNK2019): unresolved external symbol[ \t]+((?:__imp_)?(?:\?[A-Za-z0-9_?$@]{1,159}|[A-Za-z_][A-Za-z0-9_]{0,119}))(?: referenced in function | \[|$)') {
         return "BEYGRAM_OTA_TEST_LINK_SYMBOL $($Matches[1]) $($Matches[2])"
     }
     if ($Line -cmatch '\berror LNK1120:\s+([1-9][0-9]{0,3}) unresolved externals?\b') {

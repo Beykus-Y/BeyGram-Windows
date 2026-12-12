@@ -107,6 +107,9 @@ try {
     $undecorated = ConvertTo-BeygramOtaTestLinkDetail -Line 'app.obj : error LNK2001: unresolved external symbol __imp_OtaFixtureImport [ignored.vcxproj]'
     Assert-BeygramTrue ($undecorated -ceq 'BEYGRAM_OTA_TEST_LINK_SYMBOL LNK2001 __imp_OtaFixtureImport') `
         'A canonical C import or LNK2001 failed to parse.'
+    $import = ConvertTo-BeygramOtaTestLinkDetail -Line 'app.obj : error LNK2019: unresolved external symbol __imp_DnsQuery_W referenced in function "opaque" (?query@QDnsLookupRunnable@@AEAAXPEAVQDnsLookupReply@@@Z) [ignored.vcxproj]'
+    Assert-BeygramTrue ($import -ceq 'BEYGRAM_OTA_TEST_LINK_SYMBOL LNK2019 __imp_DnsQuery_W') `
+        'The referring C++ function must not replace the unresolved DNS import.'
     $linkBatch = Join-Path $root 'link-error.cmd'
     @('@echo off',
         'echo C:\fake_sensitive_path\source.obj : error LNK2019: unresolved external symbol "opaque fake_sensitive_value" ^(?OtaFixtureSymbol@@YAXXZ^) referenced in function fake_sensitive_caller [C:\fake_sensitive_path\app.vcxproj] 1>&2',

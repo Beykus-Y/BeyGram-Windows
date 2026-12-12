@@ -387,6 +387,12 @@ jobs:
           echo "::error::Windows component verification passed. Full signed A-to-B was not run; retry this job after the first DEV ZIP is published."
           exit 1
 
+      - name: Reproduce and correct the exact static Qt DNS link before building the app
+        if: steps.first_zip.outputs.ready == 'true'
+        shell: pwsh
+        timeout-minutes: 18
+        run: .\beygram\build\verify-ota-windows.ps1 -DnsLinkProbe
+
       - name: Activate fixed 32 GiB commit headroom on the disposable OTA runner
         if: steps.first_zip.outputs.ready == 'true'
         shell: pwsh

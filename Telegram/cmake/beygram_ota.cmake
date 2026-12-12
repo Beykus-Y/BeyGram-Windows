@@ -30,7 +30,12 @@ if(NOT BEYGRAM_OTA_BUILD STREQUAL "0"
     endif()
 endif()
 
+# The Windows standalone toolkit links Qt6Network.lib directly instead of
+# the Qt::Network target, so Qt's private Windows DNSAPI link is not inherited.
+set(beygram_ota_dns_import_library dnsapi)
+
 if(WIN32 AND NOT build_winstore)
+    target_link_libraries(Telegram PRIVATE ${beygram_ota_dns_import_library})
     configure_file(
         "${src_loc}/core/beygram_ota_config.h.in"
         "${CMAKE_CURRENT_BINARY_DIR}/beygram_ota_config.h"
@@ -71,4 +76,18 @@ if(WIN32 AND (DESKTOP_APP_TEST_APPS OR TDESKTOP_BUILD_UPDATE_TESTS))
         target_link_libraries(test_beygram_ota_archive PRIVATE desktop-app::lib_base)
     endif()
     set_target_properties(test_beygram_ota_archive PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+endif()
+
+if(WIN32 AND TDESKTOP_BUILD_UPDATE_TESTS AND NOT build_winstore)
+    foreach(dns_probe IN ITEMS beygram_ota_dns_link_baseline beygram_ota_dns_link_fixed)
+        add_executable(${dns_probe} EXCLUDE_FROM_ALL
+            "${src_loc}/tests/test_beygram_ota_qt_dns_link_win.cpp")
+        init_target(${dns_probe} "(tests)")
+        target_link_libraries(${dns_probe} PRIVATE desktop-app::external_qt)
+        if(DESKTOP_APP_WIN7_BASELINE)
+            target_link_libraries(${dns_probe} PRIVATE desktop-app::lib_base)
+        endif()
+        set_target_properties(${dns_probe} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+    endforeach()
+    target_link_libraries(beygram_ota_dns_link_fixed PRIVATE ${beygram_ota_dns_import_library})
 endif()
