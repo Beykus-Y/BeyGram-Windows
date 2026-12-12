@@ -37,6 +37,17 @@ $versionFile = Join-Path $repo 'Telegram\build\version'
 $version = (Select-String -Path $versionFile -Pattern '^BeyGramVersion\s+(.+)$').Matches[0].Groups[1].Value.Trim()
 $qtVersion = '6.12.0'
 $env:QT = $qtVersion
+$telemetryDir = if ($env:RUNNER_TEMP) {
+    Join-Path $env:RUNNER_TEMP 'beygram-build-telemetry'
+} else {
+    Join-Path $out 'build-telemetry'
+}
+$telemetryPath = Join-Path $telemetryDir 'phases.jsonl'
+$telemetryScript = Join-Path $PSScriptRoot 'telemetry.ps1'
+if (-not (Test-Path -LiteralPath $telemetryScript -PathType Leaf)) {
+    throw "Build telemetry helper was not found at $telemetryScript."
+}
+. $telemetryScript
 
 if ($UseTestCredentials -and $env:GITHUB_ACTIONS -eq 'true') {
     throw 'Test credentials cannot be used in a distributable CI build.'
@@ -51,6 +62,8 @@ if ($WidgetHelperOnly -and (-not $SkipDependencies -or $PrepareOnly -or $Portabl
 if (-not $PrepareOnly -and -not $WidgetHelperOnly -and ($ApiId -cnotmatch '^[1-9]\d{0,9}$' -or $ApiHash -cnotmatch '^[0-9a-fA-F]{32}$')) {
     throw 'Telegram API credentials are missing. Pass -ApiId/-ApiHash, set BEYGRAM_API_ID/BEYGRAM_API_HASH, or use -UseTestCredentials for a local test build.'
 }
+
+Write-BeygramTelemetry -Path $telemetryPath -Phase 'script:start'
 
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
 if (-not (Test-Path $vswhere)) {
@@ -114,6 +127,7 @@ if (-not (Test-Path (Join-Path $qtDir 'lib\cmake\Qt6'))) {
     throw "Prepared Qt $qtVersion is missing at $qtDir."
 }
 if ($PrepareOnly) { return }
+Write-BeygramTelemetry -Path $telemetryPath -Phase 'source:ready'
 if ($Fresh -and (Test-Path -LiteralPath $out)) {
     Remove-Item -Recurse -Force -LiteralPath $out
 }
@@ -123,14 +137,83 @@ function Confirm-HostedTelegramCompileProfile {
     if ($project -cnotmatch '<ForcedIncludeFiles>[^<]*stdafx\.h' -or
         $project -cmatch '<PrecompiledHeader>(Use|Create)</PrecompiledHeader>' -or
         $project -cnotmatch '<MultiProcessorCompilation>true</MultiProcessorCompilation>' -or
-        $project -cnotmatch '<ProcessorNumber>2</ProcessorNumber>') {
-        throw 'Unexpected app compiler profile: Telegram must use /FI stdafx, no PCH, and exactly /MP2.'
+        $project -cnotmatch '<ProcessorNumber>1</ProcessorNumber>') {
+        throw 'Unexpected app compiler profile: Telegram must use /FI stdafx, no PCH, and exactly /MP1.'
     }
-    Write-Host 'Verified generated Telegram.vcxproj: /FI stdafx, no PCH, /MP2.'
+    Write-Host 'Verified generated Telegram.vcxproj: /FI stdafx, no PCH, /MP1.'
+}
+
+function Invoke-BeygramStage {
+    param(
+        [Parameter(Mandatory = $true)][string]$Name,
+        [Parameter(Mandatory = $true)][scriptblock]$Action
+    )
+    Write-BeygramTelemetry -Path $telemetryPath -Phase "${Name}:start"
+    try {
+        & $Action
+        Write-BeygramTelemetry -Path $telemetryPath -Phase "${Name}:done"
+    } catch {
+        Write-BeygramTelemetry -Path $telemetryPath -Phase "${Name}:failed"
+        throw
+    }
+}
+
+function Invoke-RestrictedHostedStage {
+    param(
+        [Parameter(Mandatory = $true)][string]$Stage,
+        [Parameter(Mandatory = $true)][string]$Command,
+        [switch]$SampleCompile
+    )
+    $script = Join-Path ([System.IO.Path]::GetTempPath()) ("beygram-build-" + [guid]::NewGuid().ToString('N') + ".cmd")
+    $quote = [char]34
+    $lines = @(
+        '@echo off',
+        ('call {0}{1}{0} -vcvars_ver=14.44 10.0.26100.0 || exit /b 1' -f $quote, $vcvars),
+        'if not "%VCToolsVersion:~0,5%"=="14.44" exit /b 1',
+        'if not "%WindowsSDKVersion:~0,12%"=="10.0.26100.0" exit /b 1',
+        $Command,
+        'exit /b %errorlevel%'
+    )
+    $compileStarted = [DateTime]::UtcNow
+    $sampler = $null
+    try {
+        Set-Content -LiteralPath $script -Value $lines -Encoding ASCII
+        if ($SampleCompile) {
+            $sampler = Start-BeygramTelemetrySampler -TelemetryScript $telemetryScript `
+                -Path $telemetryPath -StartedAt $compileStarted
+        }
+        Write-Host $Stage
+        try {
+            $result = Invoke-BeygramRestrictedCommand -BatchPath $script
+        } catch {
+            throw "$Stage could not complete its native command."
+        }
+        Stop-BeygramTelemetrySampler $sampler
+        $sampler = $null
+        if ($SampleCompile) {
+            Write-BeygramTelemetry -Path $telemetryPath -Phase 'compile:progress' `
+                -StartedAt $compileStarted -Counters @{
+                    output_lines     = $result.OutputLines
+                    suppressed_lines = $result.OutputLines
+                }
+        }
+        if ($result.ExitCode -ne 0) {
+            throw "$Stage failed (exit $($result.ExitCode))."
+        }
+    } finally {
+        Stop-BeygramTelemetrySampler $sampler
+        Remove-Item -LiteralPath $script -Force -ErrorAction SilentlyContinue
+    }
 }
 
 function Build-VerifiedWidgetHelper {
-    Invoke-InVsEnvironment 'Compile and link the Windows x64 widget helper' ('"{0}" --build "{1}" --config {2} --target TelegramWidgetHelper --parallel 1' -f $cmake, $out, $Configuration)
+    param([switch]$RestrictedOutput)
+    $command = '"{0}" --build "{1}" --config {2} --target TelegramWidgetHelper --parallel 1' -f $cmake, $out, $Configuration
+    if ($RestrictedOutput) {
+        Invoke-RestrictedHostedStage 'Compile and link the Windows x64 widget helper' $command
+    } else {
+        Invoke-InVsEnvironment 'Compile and link the Windows x64 widget helper' $command
+    }
     $knownRelative = 'modules\x64\TelegramWidgetHelper.exe'
     $candidates = @(
         (Join-Path $out (Join-Path $Configuration $knownRelative)),
@@ -188,12 +271,29 @@ try {
     $jobs = if ($hostedCompile) { 1 } else { 3 }
     $compileLimit = if ($hostedCompile) { '-DBEYGRAM_LIMIT_MSVC_PROCESSES=ON' } else { '-DBEYGRAM_LIMIT_MSVC_PROCESSES=OFF' }
     $configure = 'cd /d "{0}\Telegram" && call configure.bat x64 -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON -D TDESKTOP_API_TEST=OFF -D "TDESKTOP_API_ID=%BEYGRAM_API_ID%" -D "TDESKTOP_API_HASH=%BEYGRAM_API_HASH%" {1} {2}'
-    Invoke-InVsEnvironment 'Configure Windows x64' ($configure -f $repo, $ota, $compileLimit) -SuppressOutput
-    if ($hostedCompile) {
-        Confirm-HostedTelegramCompileProfile
-        Build-VerifiedWidgetHelper
+    # No MSBuild text log is produced in the credentialed job. Only the fixed
+    # numeric telemetry file below is exported from this build.
+    $compileCommand = '"{0}" --build "{1}" --config {2} --target Telegram --parallel {3}' -f $cmake, $out, $Configuration, $jobs
+    Invoke-BeygramStage 'configure' {
+        if ($hostedCompile) {
+            Invoke-RestrictedHostedStage 'Configure Windows x64' ($configure -f $repo, $ota, $compileLimit)
+        } else {
+            Invoke-InVsEnvironment 'Configure Windows x64' ($configure -f $repo, $ota, $compileLimit) -SuppressOutput
+        }
     }
-    Invoke-InVsEnvironment 'Compile Windows x64' ('"{0}" --build "{1}" --config {2} --target Telegram --parallel {3}' -f $cmake, $out, $Configuration, $jobs)
+    if ($hostedCompile) {
+        Invoke-BeygramStage 'widget' {
+            Confirm-HostedTelegramCompileProfile
+            Build-VerifiedWidgetHelper -RestrictedOutput
+        }
+        Invoke-BeygramStage 'compile' {
+            Invoke-RestrictedHostedStage 'Compile Windows x64' $compileCommand -SampleCompile
+        }
+    } else {
+        Invoke-BeygramStage 'compile' {
+            Invoke-InVsEnvironment 'Compile Windows x64' $compileCommand
+        }
+    }
 } finally {
     $env:BEYGRAM_API_ID = $oldId
     $env:BEYGRAM_API_HASH = $oldHash
@@ -211,8 +311,10 @@ if (-not (Test-Path $exe)) {
 Write-Host "Built: $exe"
 
 if ($SkipPackage) {
+    Write-BeygramTelemetry -Path $telemetryPath -Phase 'package:skipped'
     return
 }
+Write-BeygramTelemetry -Path $telemetryPath -Phase 'package:start'
 
 $dist = Join-Path $repo "dist\BeyGram-$version-win64"
 if (Test-Path $dist) {
@@ -259,7 +361,11 @@ if ($LASTEXITCODE -ne 0 -or $source -cnotmatch '^[0-9a-f]{40}$') { throw 'Missin
 $portable = Join-Path $repo 'dist\BeyGram-win64-portable.zip'
 Compress-Archive -Path (Join-Path $dist '*') -DestinationPath $portable -Force
 Write-Host "Portable build: $portable"
-if ($PortableOnly) { return }
+Write-BeygramTelemetry -Path $telemetryPath -Phase 'package:portable-done'
+if ($PortableOnly) {
+    Write-BeygramTelemetry -Path $telemetryPath -Phase 'build:done'
+    return
+}
 
 $iscc = (Get-Command iscc.exe -ErrorAction SilentlyContinue).Source
 if (-not $iscc) {
@@ -284,3 +390,4 @@ if ($iscc) {
 } else {
     Write-Host 'Inno Setup was not found; skipping the installer.'
 }
+Write-BeygramTelemetry -Path $telemetryPath -Phase 'build:done'
