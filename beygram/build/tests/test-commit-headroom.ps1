@@ -95,7 +95,7 @@ Assert-BeygramSpikeTrue (Test-BeygramCommitLimitIncrease `
     'A full 32 GiB increase from the observed baseline was rejected.'
 Assert-BeygramSpikeTrue (-not (Test-BeygramCommitLimitIncrease `
     -BeforeBytes $observedBefore -AfterBytes ($observedBefore + (16 * $GiB)) `
-    -RequestedBytes $requested) `
+    -RequestedBytes $requested)) `
     'A 16 GiB increase was accepted as proof of a 32 GiB request.'
 
 # The new pagefile must be active at exactly 32768 MiB for this spike.
