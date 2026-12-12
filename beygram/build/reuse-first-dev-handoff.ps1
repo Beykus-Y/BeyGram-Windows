@@ -14,6 +14,8 @@ $allowed = @(
     'beygram/build/tests/windows-pch/CMakeLists.txt',
     'beygram/build/telemetry.ps1',
     'beygram/build/tests/test-build-telemetry.ps1',
+    'beygram/build/probe-commit-headroom.ps1',
+    'beygram/build/tests/test-commit-headroom.ps1',
     'beygram/build/reuse-first-dev-handoff.ps1'
 )
 $changed = @(git diff --name-only $origin HEAD -- 2>$null)
