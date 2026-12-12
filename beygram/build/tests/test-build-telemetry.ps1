@@ -164,3 +164,6 @@ try {
 }
 
 Write-Host 'BeyGram restricted diagnostics and live telemetry fixture passed.'
+# The deliberate native failure has already been asserted above. Do not let
+# its LASTEXITCODE escape this standalone CI fixture after successful cleanup.
+exit 0
