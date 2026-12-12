@@ -112,8 +112,39 @@ jobs:
         shell: pwsh
         run: python -m unittest discover -s beygram/build -p 'test_prepare_handoff.py'
 
+      - name: Select dependency preparation only if its inputs changed
+        id: changed_dependencies
+        shell: pwsh
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          $changed = @(git diff --name-only $env:PR_BASE HEAD)
+          if ($LASTEXITCODE -ne 0) { throw 'Could not identify dependency inputs in the PR diff.' }
+          $needed = @($changed | Where-Object { $_ -match '^(Telegram/build/prepare/|[.]gitmodules$|cmake$)' }).Count -gt 0
+          if (-not $needed -and 'beygram/build/build-windows.ps1' -in $changed) {
+            # Changes to the package/test commands do not change the prepared inputs.
+            $baseBuild = (git show "${env:PR_BASE}:beygram/build/build-windows.ps1") -join "`n"
+            if ($LASTEXITCODE -ne 0) { throw 'Could not read the base prepare recipe.' }
+            $headBuild = (git show 'HEAD:beygram/build/build-windows.ps1') -join "`n"
+            if ($LASTEXITCODE -ne 0) { throw 'Could not read the proposed prepare recipe.' }
+            $recipe = '(?ms)^\$vswhere = .*?^if \(-not \(Test-Path \(Join-Path \$qtDir .*?^if \(\$PrepareOnly\) \{ return \}'
+            $qt = '(?m)^\$qtVersion = .*$'
+            $oldRecipe = [regex]::Match($baseBuild, $recipe)
+            $newRecipe = [regex]::Match($headBuild, $recipe)
+            $oldQt = [regex]::Match($baseBuild, $qt)
+            $newQt = [regex]::Match($headBuild, $qt)
+            $needed = -not ($oldRecipe.Success -and $newRecipe.Success -and $oldQt.Success -and $newQt.Success -and
+                $oldRecipe.Value -ceq $newRecipe.Value -and $oldQt.Value -ceq $newQt.Value)
+          }
+          $ota = @($changed | Where-Object { $_ -match '^(Telegram/(cmake/beygram_ota[.]cmake|SourceFiles/(core/beygram_ota_|tests/test_beygram_ota_))|beygram/build/verify-ota-windows[.]ps1$)' }).Count -gt 0
+          "ota=$($ota.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          "needed=$($needed.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+
       - name: Identify the reusable first DEV handoff
         id: previous
+        # OTA with equivalent preparation inputs has its own mandatory receipt
+        # verifier on the exact trusted DEV base, not on the synthetic PR merge.
+        if: steps.changed_dependencies.outputs.ota != 'true' || steps.changed_dependencies.outputs.needed != 'false'
         shell: pwsh
         run: .\beygram\build\reuse-first-dev-handoff.ps1
 
@@ -156,34 +187,6 @@ jobs:
           $evidence = Get-Content -Raw -LiteralPath $output | ConvertFrom-Json
           if ($evidence.result -cne 'activated' -or [long]$evidence.size_gib -ne 32 -or [long]$evidence.startup_headroom_bytes -lt 48318382080 -or $evidence.error_code) { throw 'Commit-headroom activation evidence invalid.' }
           .\beygram\build\build-windows.ps1 -Configuration Release -SkipDependencies -WidgetHelperOnly
-
-      - name: Select dependency preparation only if its inputs changed
-        id: changed_dependencies
-        shell: pwsh
-        env:
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
-        run: |
-          $changed = @(git diff --name-only $env:PR_BASE HEAD)
-          if ($LASTEXITCODE -ne 0) { throw 'Could not identify dependency inputs in the PR diff.' }
-          $needed = @($changed | Where-Object { $_ -match '^(Telegram/build/prepare/|[.]gitmodules$|cmake$)' }).Count -gt 0
-          if (-not $needed -and 'beygram/build/build-windows.ps1' -in $changed) {
-            # Changes to the package/test commands do not change the prepared inputs.
-            $baseBuild = (git show "${env:PR_BASE}:beygram/build/build-windows.ps1") -join "`n"
-            if ($LASTEXITCODE -ne 0) { throw 'Could not read the base prepare recipe.' }
-            $headBuild = (git show 'HEAD:beygram/build/build-windows.ps1') -join "`n"
-            if ($LASTEXITCODE -ne 0) { throw 'Could not read the proposed prepare recipe.' }
-            $recipe = '(?ms)^\$vswhere = .*?^if \(-not \(Test-Path \(Join-Path \$qtDir .*?^if \(\$PrepareOnly\) \{ return \}'
-            $qt = '(?m)^\$qtVersion = .*$'
-            $oldRecipe = [regex]::Match($baseBuild, $recipe)
-            $newRecipe = [regex]::Match($headBuild, $recipe)
-            $oldQt = [regex]::Match($baseBuild, $qt)
-            $newQt = [regex]::Match($headBuild, $qt)
-            $needed = -not ($oldRecipe.Success -and $newRecipe.Success -and $oldQt.Success -and $newQt.Success -and
-                $oldRecipe.Value -ceq $newRecipe.Value -and $oldQt.Value -ceq $newQt.Value)
-          }
-          $ota = @($changed | Where-Object { $_ -match '^(Telegram/(cmake/beygram_ota[.]cmake|SourceFiles/(core/beygram_ota_|tests/test_beygram_ota_))|beygram/build/verify-ota-windows[.]ps1$)' }).Count -gt 0
-          "ota=$($ota.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
-          "needed=$($needed.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
 
       - name: Require the warm-cache activation gate when dependencies are unchanged
         if: steps.changed_dependencies.outputs.needed != 'true' && steps.changed_dependencies.outputs.ota != 'true'
