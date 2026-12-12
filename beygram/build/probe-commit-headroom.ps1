@@ -17,8 +17,19 @@
 # - No downloads, no external executables, no registry/WMI writes, no reboot,
 #   no new privileges. The probe only enables SeCreatePagefilePrivilege when
 #   the token already holds it (Administrators by default), and verifies it.
-# - Fixed sizing only: minimum == maximum == size, bounded to 8-32 GiB.
-# - Disk guard: the selected volume must keep at least 10 GiB free afterwards.
+# - Fixed sizing only: minimum == maximum == size == 32 GiB (32768 MiB).
+#   The earlier +16 GiB run (48934704630) proved the mechanism exactly but
+#   reached only ~34.9 GiB of commit limit at startup, which is not a useful
+#   margin over the exhausted 35564 MiB production limit.
+# - Disk guard: the selected volume must keep at least 10 GiB free afterwards
+#   (the same 10 GiB floor the production pipeline requires before restoring
+#   native dependencies), measured with the volume's total free space before
+#   and after creation.
+# - Startup headroom guard: live commit headroom (limit minus total) after
+#   creation must be at least 45 GiB. With the observed ~18.9 GiB baseline
+#   limit plus 32 GiB, the expected limit is ~50.9 GiB; the observed startup
+#   commit total in run 48934704630 was ~2.5 GiB, so 45 GiB leaves more than
+#   twice that startup usage as allowance without being flaky.
 # - Extension mode is deliberately not attempted: a volume that already has
 #   an active pagefile.sys is never selected.
 # This file is a proof only. It must not be called from the credentialed
@@ -27,8 +38,8 @@
 
 [CmdletBinding()]
 param(
-    [ValidateRange(8, 32)]
-    [int]$SizeGiB = 16,
+    [ValidateRange(32, 32)]
+    [int]$SizeGiB = 32,
 
     [string]$OutputPath = '',
 
@@ -39,8 +50,9 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $script:BeygramSpikeReserveBytes = [long](10GB)
-$script:BeygramSpikeMinGiB = 8
+$script:BeygramSpikeMinGiB = 32
 $script:BeygramSpikeMaxGiB = 32
+$script:BeygramSpikeMinStartupHeadroomBytes = [long](45GB)
 
 function Test-BeygramSpikeSizeGiB {
     param([int]$SizeGiB)
@@ -143,6 +155,42 @@ function Test-BeygramCommitLimitIncrease {
         return $false
     }
     return (($AfterBytes - $BeforeBytes) -ge ($RequestedBytes - $toleranceBytes))
+}
+
+function Test-BeygramNewPagefileAllocatedSize {
+    param(
+        [Parameter(Mandatory = $true)][long]$AllocatedMiB,
+        [Parameter(Mandatory = $true)][long]$RequestedBytes
+    )
+    # The new pagefile must be active at exactly the requested size
+    # (32768 MiB for the fixed 32 GiB spike), not merely approximately.
+    if ($RequestedBytes -le 0 -or $AllocatedMiB -le 0) {
+        return $false
+    }
+    return (([long]$AllocatedMiB * [long](1MB)) -eq $RequestedBytes)
+}
+
+function Test-BeygramStartupHeadroom {
+    param(
+        [Parameter(Mandatory = $true)][long]$CommitLimitBytes,
+        [Parameter(Mandatory = $true)][long]$CommitTotalBytes,
+        [Parameter(Mandatory = $true)][long]$MinimumHeadroomBytes
+    )
+    if ($MinimumHeadroomBytes -le 0) {
+        return $false
+    }
+    return (($CommitLimitBytes - $CommitTotalBytes) -ge $MinimumHeadroomBytes)
+}
+
+function Test-BeygramVolumeFreeReserve {
+    param(
+        [Parameter(Mandatory = $true)][long]$FreeBytes,
+        [Parameter(Mandatory = $true)][long]$ReserveBytes
+    )
+    if ($ReserveBytes -lt 0) {
+        return $false
+    }
+    return ($FreeBytes -ge $ReserveBytes)
 }
 
 function ConvertTo-BeygramNtStatusName {
@@ -575,17 +623,31 @@ function Get-BeygramActivePagefiles {
 }
 
 function Get-BeygramDriveCandidates {
+    # TotalFreeSpace is the correct local volume free space. The decision
+    # helper consumes it through the FreeBytes property.
     $result = @(
         foreach ($drive in [IO.DriveInfo]::GetDrives()) {
             if ($drive.DriveType -eq [IO.DriveType]::Fixed -and $drive.IsReady) {
                 [pscustomobject]@{
                     Root = [string]$drive.Name
-                    FreeBytes = [long]$drive.AvailableFreeSpace
+                    FreeBytes = [long]$drive.TotalFreeSpace
                 }
             }
         }
     )
     return $result
+}
+
+function Get-BeygramSelectedVolumeFreeBytes {
+    param([Parameter(Mandatory = $true)][string]$Root)
+    $rootKey = Get-BeygramPagefileRootKey -Path $Root
+    foreach ($drive in [IO.DriveInfo]::GetDrives()) {
+        if ($drive.DriveType -eq [IO.DriveType]::Fixed -and $drive.IsReady -and
+            (Get-BeygramPagefileRootKey -Path ([string]$drive.Name)) -ceq $rootKey) {
+            return [long]$drive.TotalFreeSpace
+        }
+    }
+    return $null
 }
 
 function ConvertTo-BeygramSafeErrorMessage {
@@ -627,13 +689,18 @@ function Invoke-BeygramCommitHeadroomSpike {
         before_pagefile_count     = $null
         after_pagefile_count      = $null
         new_pagefile_allocated_mib = $null
+        minimum_startup_headroom_bytes = $script:BeygramSpikeMinStartupHeadroomBytes
+        startup_headroom_bytes    = $null
+        selected_volume_free_before_bytes = $null
+        selected_volume_free_after_bytes  = $null
+        selected_volume_free_delta_bytes  = $null
         elapsed_seconds           = $null
         error                     = $null
     }
     $exitCode = 0
     try {
         if (-not (Test-BeygramSpikeSizeGiB -SizeGiB $SizeGiB)) {
-            throw "Requested size $SizeGiB GiB is outside the bounded 8-32 GiB spike range."
+            throw "Requested size $SizeGiB GiB is outside the fixed 32 GiB spike size."
         }
         $runningOnWindows = ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT)
         if (-not $runningOnWindows) {
@@ -658,6 +725,13 @@ function Invoke-BeygramCommitHeadroomSpike {
             throw 'No eligible unused volume with enough free disk (requested size plus 10 GiB reserve). Extension mode is not attempted.'
         }
         $summary.drive_root = Get-BeygramPagefileRootKey -Path ([string]$decision.Root)
+        $selectedVolumeFreeBefore = Get-BeygramSelectedVolumeFreeBytes `
+            -Root ([string]$decision.Root)
+        if ($null -eq $selectedVolumeFreeBefore -or
+            [long]$selectedVolumeFreeBefore -lt ($requestedBytes + $script:BeygramSpikeReserveBytes)) {
+            throw 'Selected volume free space fell below the requested size plus the 10 GiB reserve before creation.'
+        }
+        $summary.selected_volume_free_before_bytes = [long]$selectedVolumeFreeBefore
 
         Initialize-BeygramSpikeNative
         $before = Get-BeygramNativeCounters
@@ -716,10 +790,34 @@ function Invoke-BeygramCommitHeadroomSpike {
                 -RequestedBytes $requestedBytes)) {
             throw "Active commit limit did not increase by the requested size (delta $($summary.commit_limit_delta_bytes) bytes)."
         }
-        $allocatedBytes = [long]([long]$summary.new_pagefile_allocated_mib * [long](1MB))
         if ($null -eq $summary.new_pagefile_allocated_mib -or
-            $allocatedBytes -lt ($requestedBytes - [long](64MB))) {
-            throw 'The new pagefile is not visible at the requested allocated size in Win32_PageFileUsage.'
+            -not (Test-BeygramNewPagefileAllocatedSize `
+                -AllocatedMiB ([long]$summary.new_pagefile_allocated_mib) `
+                -RequestedBytes $requestedBytes)) {
+            throw 'The new pagefile is not visible at exactly the requested allocated size in Win32_PageFileUsage.'
+        }
+
+        $summary.startup_headroom_bytes =
+            [long]$summary.after_commit_limit_bytes - [long]$summary.after_commit_total_bytes
+        if (-not (Test-BeygramStartupHeadroom `
+                -CommitLimitBytes ([long]$summary.after_commit_limit_bytes) `
+                -CommitTotalBytes ([long]$summary.after_commit_total_bytes) `
+                -MinimumHeadroomBytes ([long]$script:BeygramSpikeMinStartupHeadroomBytes))) {
+            throw "Startup live commit headroom $($summary.startup_headroom_bytes) bytes is below the 45 GiB minimum."
+        }
+
+        $selectedVolumeFreeAfter = Get-BeygramSelectedVolumeFreeBytes `
+            -Root ([string]$decision.Root)
+        if ($null -eq $selectedVolumeFreeAfter) {
+            throw 'Selected volume free space could not be measured after creation.'
+        }
+        $summary.selected_volume_free_after_bytes = [long]$selectedVolumeFreeAfter
+        $summary.selected_volume_free_delta_bytes =
+            [long]$summary.selected_volume_free_before_bytes - [long]$selectedVolumeFreeAfter
+        if (-not (Test-BeygramVolumeFreeReserve `
+                -FreeBytes ([long]$selectedVolumeFreeAfter) `
+                -ReserveBytes ([long]$script:BeygramSpikeReserveBytes))) {
+            throw 'Selected volume free space fell below the 10 GiB reserve after creation.'
         }
 
         $summary.result = 'proved'

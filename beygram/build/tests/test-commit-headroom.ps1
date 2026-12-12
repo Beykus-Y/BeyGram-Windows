@@ -21,16 +21,18 @@ $GiB = [long](1GB)
 $MiB = [long](1MB)
 $reserve = [long](10GB)
 
-# Bounded fixed sizing: 8-32 GiB accepted, anything else rejected.
-Assert-BeygramSpikeTrue (-not (Test-BeygramSpikeSizeGiB -SizeGiB 7)) 'Size below the spike bound was accepted.'
-Assert-BeygramSpikeTrue (Test-BeygramSpikeSizeGiB -SizeGiB 8) 'Size 8 GiB was rejected.'
-Assert-BeygramSpikeTrue (Test-BeygramSpikeSizeGiB -SizeGiB 16) 'Size 16 GiB was rejected.'
+# Fixed sizing: exactly 32 GiB is accepted, anything else is rejected.
+Assert-BeygramSpikeTrue (-not (Test-BeygramSpikeSizeGiB -SizeGiB 7)) 'Size below the fixed spike size was accepted.'
+Assert-BeygramSpikeTrue (-not (Test-BeygramSpikeSizeGiB -SizeGiB 8)) 'Size 8 GiB was accepted for the fixed 32 GiB spike.'
+Assert-BeygramSpikeTrue (-not (Test-BeygramSpikeSizeGiB -SizeGiB 16)) 'Size 16 GiB was accepted for the fixed 32 GiB spike.'
+Assert-BeygramSpikeTrue (-not (Test-BeygramSpikeSizeGiB -SizeGiB 31)) 'Size 31 GiB was accepted for the fixed 32 GiB spike.'
 Assert-BeygramSpikeTrue (Test-BeygramSpikeSizeGiB -SizeGiB 32) 'Size 32 GiB was rejected.'
-Assert-BeygramSpikeTrue (-not (Test-BeygramSpikeSizeGiB -SizeGiB 33)) 'Size above the spike bound was accepted.'
+Assert-BeygramSpikeTrue (-not (Test-BeygramSpikeSizeGiB -SizeGiB 33)) 'Size above the fixed spike size was accepted.'
+Assert-BeygramSpikeTrue ($script:BeygramSpikeMinStartupHeadroomBytes -eq (45 * $GiB)) 'Startup headroom floor is not 45 GiB.'
 
 # Drive decision: enough free space for size + reserve, no active pagefile
 # on the volume, largest free space wins.
-$requested = 16 * $GiB
+$requested = 32 * $GiB
 $decision = Get-BeygramSpikeDriveDecision `
     -Drives @(
         [pscustomobject]@{ Root = 'C:\'; FreeBytes = 20 * $GiB },
@@ -84,6 +86,63 @@ Assert-BeygramSpikeTrue (-not (Test-BeygramCommitLimitIncrease `
     -BeforeBytes $before -AfterBytes ($before + $requested) -RequestedBytes 0)) `
     'A zero request was accepted.'
 
+# Observed baseline from run 48934704630: a full +32 GiB delta passes, the
+# earlier +16 GiB delta does not prove the fixed 32 GiB request.
+$observedBefore = [long]20261367808
+Assert-BeygramSpikeTrue (Test-BeygramCommitLimitIncrease `
+    -BeforeBytes $observedBefore -AfterBytes ($observedBefore + $requested) `
+    -RequestedBytes $requested) `
+    'A full 32 GiB increase from the observed baseline was rejected.'
+Assert-BeygramSpikeTrue (-not (Test-BeygramCommitLimitIncrease `
+    -BeforeBytes $observedBefore -AfterBytes ($observedBefore + (16 * $GiB)) `
+    -RequestedBytes $requested) `
+    'A 16 GiB increase was accepted as proof of a 32 GiB request.'
+
+# The new pagefile must be active at exactly 32768 MiB for this spike.
+Assert-BeygramSpikeTrue (Test-BeygramNewPagefileAllocatedSize `
+    -AllocatedMiB 32768 -RequestedBytes $requested) `
+    'An exact 32768 MiB allocation was rejected.'
+Assert-BeygramSpikeTrue (-not (Test-BeygramNewPagefileAllocatedSize `
+    -AllocatedMiB 16384 -RequestedBytes $requested)) `
+    'A 16384 MiB allocation was accepted for a 32 GiB request.'
+Assert-BeygramSpikeTrue (-not (Test-BeygramNewPagefileAllocatedSize `
+    -AllocatedMiB 32767 -RequestedBytes $requested)) `
+    'A 32767 MiB allocation was accepted for a 32 GiB request.'
+Assert-BeygramSpikeTrue (-not (Test-BeygramNewPagefileAllocatedSize `
+    -AllocatedMiB 0 -RequestedBytes $requested)) `
+    'A zero allocation was accepted.'
+
+# Startup live headroom: the observed +32 GiB limit minus the observed
+# startup commit total (2663972864 bytes, run 48934704630) clears the
+# 45 GiB floor; the earlier +16 GiB limit does not.
+$observedAfterTotal = [long]2663972864
+$observedAfterLimit32 = $observedBefore + $requested
+$observedAfterLimit16 = $observedBefore + (16 * $GiB)
+Assert-BeygramSpikeTrue (Test-BeygramStartupHeadroom `
+    -CommitLimitBytes $observedAfterLimit32 -CommitTotalBytes $observedAfterTotal `
+    -MinimumHeadroomBytes (45 * $GiB)) `
+    'The observed +32 GiB startup headroom was rejected.'
+Assert-BeygramSpikeTrue (-not (Test-BeygramStartupHeadroom `
+    -CommitLimitBytes $observedAfterLimit16 -CommitTotalBytes $observedAfterTotal `
+    -MinimumHeadroomBytes (45 * $GiB))) `
+    'The +16 GiB startup headroom was accepted against the 45 GiB floor.'
+Assert-BeygramSpikeTrue (Test-BeygramStartupHeadroom `
+    -CommitLimitBytes ($observedAfterTotal + (45 * $GiB)) `
+    -CommitTotalBytes $observedAfterTotal -MinimumHeadroomBytes (45 * $GiB)) `
+    'Headroom exactly at the 45 GiB floor was rejected.'
+Assert-BeygramSpikeTrue (-not (Test-BeygramStartupHeadroom `
+    -CommitLimitBytes ($observedAfterTotal + (45 * $GiB) - 1) `
+    -CommitTotalBytes $observedAfterTotal -MinimumHeadroomBytes (45 * $GiB))) `
+    'Headroom one byte below the 45 GiB floor was accepted.'
+
+# Selected-volume free space after creation must keep the 10 GiB reserve.
+Assert-BeygramSpikeTrue (Test-BeygramVolumeFreeReserve `
+    -FreeBytes $reserve -ReserveBytes $reserve) `
+    'Free space exactly at the reserve was rejected.'
+Assert-BeygramSpikeTrue (-not (Test-BeygramVolumeFreeReserve `
+    -FreeBytes ($reserve - 1) -ReserveBytes $reserve)) `
+    'Free space below the reserve was accepted.'
+
 # Test the native wrapper's pure sizing decision; Add-Type compiles the helper
 # but these calls neither touch a real token nor create a pagefile.
 Initialize-BeygramSpikeNative
@@ -116,6 +175,7 @@ $probeCode = (@(
 foreach ($forbidden in @(
         'Win32_PageFileSetting',
         'PagingFiles',
+        'AvailableFreeSpace',
         'Invoke-WebRequest',
         'Invoke-RestMethod',
         'Start-BitsTransfer',
@@ -129,6 +189,11 @@ Assert-BeygramSpikeTrue ($probeText.Contains('NtCreatePagingFile')) 'Probe no lo
 Assert-BeygramSpikeTrue ($probeText.Contains('GetPerformanceInfo')) 'Probe no longer measures GetPerformanceInfo.'
 Assert-BeygramSpikeTrue ($probeText.Contains('SeCreatePagefilePrivilege')) 'Probe no longer checks SeCreatePagefilePrivilege.'
 Assert-BeygramSpikeTrue ($probeText.Contains('IAcceptActivePagefileOnDisposableRunner')) 'Probe lost its disposable-runner accept guard.'
+Assert-BeygramSpikeTrue ($probeText.Contains('TotalFreeSpace')) 'Probe does not measure total local volume free space.'
+Assert-BeygramSpikeTrue ($probeText.Contains('selected_volume_free_before_bytes')) 'Probe does not record selected-volume free space before creation.'
+Assert-BeygramSpikeTrue ($probeText.Contains('selected_volume_free_after_bytes')) 'Probe does not record selected-volume free space after creation.'
+Assert-BeygramSpikeTrue ($probeText.Contains('Test-BeygramStartupHeadroom')) 'Probe does not enforce the startup headroom floor.'
+Assert-BeygramSpikeTrue ($probeText.Contains('Test-BeygramNewPagefileAllocatedSize')) 'Probe does not enforce the exact allocated pagefile size.'
 
 Write-Host 'BeyGram commit-headroom spike fixture passed.'
 exit 0
