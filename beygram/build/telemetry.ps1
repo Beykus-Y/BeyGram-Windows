@@ -170,7 +170,7 @@ function Write-BeygramTelemetry {
         [IO.File]::AppendAllText($Path, $json + [Environment]::NewLine, $utf8)
         Write-Host "TELEMETRY $json"
     } catch {
-        Write-Warning "BeyGram telemetry failed at ${Phase}: $($_.Exception.Message)"
+        Write-Warning 'BeyGram telemetry sample could not be written.'
     }
 }
 
@@ -192,14 +192,12 @@ function Start-BeygramTelemetrySampler {
         }
     }
     try {
-        if (Get-Command Start-ThreadJob -ErrorAction SilentlyContinue) {
-            return Start-ThreadJob -ScriptBlock $jobScript `
-                -ArgumentList @($TelemetryScript, $Path, $StartedAt, $IntervalSeconds)
-        }
-        return Start-Job -ScriptBlock $jobScript `
+        # A normal background job buffers host output until Receive-Job.
+        # Stream to the parent console while the build is still running.
+        return Start-ThreadJob -ScriptBlock $jobScript -StreamingHost $Host -ErrorAction Stop `
             -ArgumentList @($TelemetryScript, $Path, $StartedAt, $IntervalSeconds)
     } catch {
-        Write-Warning "BeyGram compile telemetry sampler could not start: $($_.Exception.Message)"
+        Write-Warning 'BeyGram live compile telemetry sampler could not start.'
         return $null
     }
 }
@@ -220,23 +218,26 @@ function Stop-BeygramTelemetrySampler {
     }
 }
 
-function ConvertTo-BeygramBuildLine {
+function Invoke-BeygramRestrictedCommand {
     param(
-        [AllowEmptyString()][string]$Line,
-        [int]$MaxLineLength = 4096
+        [Parameter(Mandatory = $true)][string]$BatchPath
     )
 
-    if ($null -eq $Line) {
-        return ''
+    # Do not publish native text, even after replacing known secret literals.
+    # A finite set of compiler/runner diagnostics is useful without echoing
+    # paths, response-file contents, command lines or compiler messages.
+    $PSNativeCommandUseErrorActionPreference = $false
+    $state = @{ OutputLines = 0; Seen = @{} }
+    & cmd.exe /d /c $BatchPath 2>&1 | ForEach-Object {
+        $state.OutputLines++
+        if ([string]$_ -match '(?i)\b(?:fatal )?error\s+(C1060|C1076|C3859|C1083|LNK1102|LNK1120|LNK1181|LNK2001|LNK2019|MSB6006|MSB8066)\s*:') {
+            $code = $Matches[1].ToUpperInvariant()
+            if (-not $state.Seen.ContainsKey($code)) {
+                $state.Seen[$code] = $true
+                Write-Host "BEYGRAM_BUILD_ERROR_CODE $code"
+            }
+        }
     }
-    # LNK4099 is the known nonfatal "PDB not found; linking without debug
-    # info" warning. Drop only that warning, never a diagnostic containing an
-    # error/fatal marker.
-    if ($Line -match '\bLNK4099\b' -and $Line -notmatch '(?i)\b(errors?|fatal|failed)\b') {
-        return $null
-    }
-    if ($MaxLineLength -gt 0 -and $Line.Length -gt $MaxLineLength) {
-        return $Line.Substring(0, $MaxLineLength) + ' [truncated]'
-    }
-    return $Line
+    $exitCode = $LASTEXITCODE
+    return @{ ExitCode = $exitCode; OutputLines = $state.OutputLines }
 }

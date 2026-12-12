@@ -19,7 +19,7 @@ $allowed = @(
 $changed = @(git diff --name-only $origin HEAD -- 2>$null)
 $sourceDiff = $LASTEXITCODE -eq 0 -and @($changed | Where-Object { $_ -cnotin $allowed }).Count -eq 0
 $currentBuild = git rev-parse 'HEAD:beygram/build/build-windows.ps1'
-$ok = $sourceDiff -and $LASTEXITCODE -eq 0 -and $currentBuild -ceq '0753f00e3bae3d9ad0f7d2b701e5c6f498982ce9'
+$ok = $sourceDiff -and $LASTEXITCODE -eq 0 -and $currentBuild -ceq '1e250b976f8f952fad828a8d39321d615f7a1894'
 if ($ok) {
     # Even though the shared script adds the widget test, require that all of
     # the production -PrepareOnly execution itself is still byte-equivalent.

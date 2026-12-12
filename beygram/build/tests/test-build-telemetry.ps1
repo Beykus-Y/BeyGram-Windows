@@ -1,7 +1,8 @@
-# Focused Windows fixture for the hosted build's line filter and telemetry contract.
+# Focused Windows fixture for hosted build diagnostics and live telemetry.
 $ErrorActionPreference = 'Stop'
 
-. (Join-Path (Split-Path -Parent $PSScriptRoot) 'telemetry.ps1')
+$helper = Join-Path (Split-Path -Parent $PSScriptRoot) 'telemetry.ps1'
+. $helper
 
 function Assert-BeygramTrue {
     param(
@@ -10,24 +11,6 @@ function Assert-BeygramTrue {
     )
     if (-not $Condition) {
         throw $Message
-    }
-}
-
-$cases = @(
-    @{ Name = 'nonfatal LNK4099'; Line = 'codegen.obj : warning LNK4099: PDB "x.pdb" was not found'; Expected = $null },
-    @{ Name = 'LNK4099 error'; Line = 'codegen.obj : error LNK4099: unexpected'; Expected = 'codegen.obj : error LNK4099: unexpected' },
-    @{ Name = 'LNK4099 fatal'; Line = 'codegen.obj : fatal error LNK4099: unexpected'; Expected = 'codegen.obj : fatal error LNK4099: unexpected' },
-    @{ Name = 'LNK4099 failed'; Line = 'codegen.obj : warning LNK4099: link failed'; Expected = 'codegen.obj : warning LNK4099: link failed' },
-    @{ Name = 'normal line'; Line = 'codegen.cpp'; Expected = 'codegen.cpp' },
-    @{ Name = 'overlong line'; Line = ('x' * 5000); Expected = (('x' * 4096) + ' [truncated]') }
-)
-
-foreach ($case in $cases) {
-    $actual = ConvertTo-BeygramBuildLine -Line $case.Line
-    if ($null -eq $case.Expected) {
-        if ($null -ne $actual) { throw "Unexpected output for $($case.Name): $actual" }
-    } elseif ($actual -cne $case.Expected) {
-        throw "Unexpected output for $($case.Name)"
     }
 }
 
@@ -105,6 +88,20 @@ Assert-BeygramTrue $threw 'Telemetry accepted a non-numeric counter.'
 
 $root = Join-Path ([IO.Path]::GetTempPath()) ('beygram-telemetry-' + [guid]::NewGuid().ToString('N'))
 try {
+    [void][IO.Directory]::CreateDirectory($root)
+    $batch = Join-Path $root 'test.cmd'
+    @('@echo off', 'echo fake_sensitive_value', 'echo source.cpp : fatal error C1060: fake_sensitive_value 1>&2',
+        'echo source.cpp : fatal error C1060: another_sensitive_value',
+        'echo source.cpp : error Z9541: fake_sensitive_value', 'exit /b 17') |
+        Set-Content -LiteralPath $batch -Encoding ascii
+    $records = @(Invoke-BeygramRestrictedCommand -BatchPath $batch 6>&1)
+    $result = $records[-1]
+    Assert-BeygramTrue ($result.ExitCode -eq 17) 'The restricted wrapper lost the native nonzero exit code.'
+    Assert-BeygramTrue ($result.OutputLines -eq 4) 'The restricted wrapper lost native output lines.'
+    $diagnostics = @($records | Where-Object { $_ -is [System.Management.Automation.InformationRecord] })
+    Assert-BeygramTrue ($diagnostics.Count -eq 1 -and [string]$diagnostics[0] -ceq 'BEYGRAM_BUILD_ERROR_CODE C1060') `
+        'Only one fixed allowlisted diagnostic may be emitted.'
+
     $path = Join-Path (Join-Path $root 'nested') 'phases.jsonl'
     Write-BeygramTelemetry -Path $path -Phase 'script:start'
     Write-BeygramTelemetry -Path $path -Phase 'source:ready'
@@ -125,10 +122,45 @@ try {
     if ($telemetryText -cmatch '[A-Za-z]:\\') {
         throw 'Telemetry file contains an absolute path.'
     }
+
+    # Demand a live host line while the child is still blocked in a native
+    # pipeline; reading the JSONL or waiting for the job is not sufficient.
+    $livePath = Join-Path $root 'live.jsonl'
+    $childScript = Join-Path $root 'live.ps1'
+    @'
+param($Helper, $TelemetryPath)
+$ErrorActionPreference = 'Stop'
+. $Helper
+$job = Start-BeygramTelemetrySampler -TelemetryScript $Helper -Path $TelemetryPath -StartedAt ([DateTime]::UtcNow) -IntervalSeconds 1
+try {
+    & (Join-Path $PSHOME 'pwsh.exe') -NoProfile -Command 'Start-Sleep -Seconds 45' 2>&1 | Out-Null
+} finally {
+    Stop-BeygramTelemetrySampler $job
+}
+'@ | Set-Content -LiteralPath $childScript -Encoding utf8NoBOM
+    $info = [Diagnostics.ProcessStartInfo]::new((Join-Path $PSHOME 'pwsh.exe'))
+    $info.UseShellExecute = $false
+    $info.RedirectStandardOutput = $true
+    foreach ($arg in @('-NoProfile', '-NonInteractive', '-File', $childScript, $helper, $livePath)) {
+        $info.ArgumentList.Add($arg)
+    }
+    $child = [Diagnostics.Process]::Start($info)
+    try {
+        $line = $child.StandardOutput.ReadLineAsync()
+        Assert-BeygramTrue ($line.Wait(30000) -and -not $child.HasExited) 'Sampler did not emit while the native command was still running.'
+        Assert-BeygramTrue ($null -ne $line.Result -and $line.Result.StartsWith('TELEMETRY ')) 'Sampler did not emit a fixed telemetry line.'
+        $liveEntry = $line.Result.Substring(10) | ConvertFrom-Json
+        Assert-BeygramTrue ($liveEntry.phase -ceq 'compile:progress') 'Wrong live sample phase.'
+        Assert-BeygramTrue ([IO.File]::Exists($livePath)) 'Live sample missing from JSONL file.'
+    } finally {
+        if (-not $child.HasExited) { $child.Kill($true) }
+        $child.WaitForExit()
+        $child.Dispose()
+    }
 } finally {
     if ([IO.Directory]::Exists($root)) {
         [IO.Directory]::Delete($root, $true)
     }
 }
 
-Write-Host 'BeyGram build line filter and telemetry contract fixture passed.'
+Write-Host 'BeyGram restricted diagnostics and live telemetry fixture passed.'

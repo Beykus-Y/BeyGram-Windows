@@ -158,11 +158,11 @@ function Invoke-BeygramStage {
     }
 }
 
-function Invoke-HostedCompile {
+function Invoke-RestrictedHostedStage {
     param(
         [Parameter(Mandatory = $true)][string]$Stage,
         [Parameter(Mandatory = $true)][string]$Command,
-        [int]$MaxLineLength = 4096
+        [switch]$SampleCompile
     )
     $script = Join-Path ([System.IO.Path]::GetTempPath()) ("beygram-build-" + [guid]::NewGuid().ToString('N') + ".cmd")
     $quote = [char]34
@@ -178,42 +178,27 @@ function Invoke-HostedCompile {
     $sampler = $null
     try {
         Set-Content -LiteralPath $script -Value $lines -Encoding ASCII
-        # Sample resources while the compiler runs. Samples are numeric only;
-        # they land on disk before a runner OOM can discard the job's output.
-        $sampler = Start-BeygramTelemetrySampler -TelemetryScript $telemetryScript `
-            -Path $telemetryPath -StartedAt $compileStarted
-        Write-Host $Stage
-        $state = @{ OutputLines = 0; Suppressed = 0; Truncated = 0 }
-        & cmd.exe /d /c $script 2>&1 | ForEach-Object {
-            $state.OutputLines++
-            $original = [string]$_
-            $line = ConvertTo-BeygramBuildLine -Line $original -MaxLineLength $MaxLineLength
-            if ($null -eq $line) {
-                $state.Suppressed++
-            } else {
-                if ($line -cne $original) {
-                    $state.Truncated++
-                }
-                Write-Host $line
-            }
+        if ($SampleCompile) {
+            $sampler = Start-BeygramTelemetrySampler -TelemetryScript $telemetryScript `
+                -Path $telemetryPath -StartedAt $compileStarted
         }
-        $exitCode = $LASTEXITCODE
+        Write-Host $Stage
+        try {
+            $result = Invoke-BeygramRestrictedCommand -BatchPath $script
+        } catch {
+            throw "$Stage could not complete its native command."
+        }
         Stop-BeygramTelemetrySampler $sampler
         $sampler = $null
-        Write-BeygramTelemetry -Path $telemetryPath -Phase 'compile:progress' `
-            -StartedAt $compileStarted -Counters @{
-                output_lines     = $state.OutputLines
-                suppressed_lines = $state.Suppressed
-                truncated_lines  = $state.Truncated
-            }
-        if ($state.Suppressed -gt 0) {
-            Write-Host ("Suppressed {0} nonfatal LNK4099 PDB warning line(s); exit status unchanged." -f $state.Suppressed)
+        if ($SampleCompile) {
+            Write-BeygramTelemetry -Path $telemetryPath -Phase 'compile:progress' `
+                -StartedAt $compileStarted -Counters @{
+                    output_lines     = $result.OutputLines
+                    suppressed_lines = $result.OutputLines
+                }
         }
-        if ($state.Truncated -gt 0) {
-            Write-Host ("Capped {0} overlong build output line(s) at {1} characters." -f $state.Truncated, $MaxLineLength)
-        }
-        if ($exitCode -ne 0) {
-            throw "$Stage failed (exit $exitCode)."
+        if ($result.ExitCode -ne 0) {
+            throw "$Stage failed (exit $($result.ExitCode))."
         }
     } finally {
         Stop-BeygramTelemetrySampler $sampler
@@ -222,7 +207,13 @@ function Invoke-HostedCompile {
 }
 
 function Build-VerifiedWidgetHelper {
-    Invoke-InVsEnvironment 'Compile and link the Windows x64 widget helper' ('"{0}" --build "{1}" --config {2} --target TelegramWidgetHelper --parallel 1' -f $cmake, $out, $Configuration)
+    param([switch]$RestrictedOutput)
+    $command = '"{0}" --build "{1}" --config {2} --target TelegramWidgetHelper --parallel 1' -f $cmake, $out, $Configuration
+    if ($RestrictedOutput) {
+        Invoke-RestrictedHostedStage 'Compile and link the Windows x64 widget helper' $command
+    } else {
+        Invoke-InVsEnvironment 'Compile and link the Windows x64 widget helper' $command
+    }
     $knownRelative = 'modules\x64\TelegramWidgetHelper.exe'
     $candidates = @(
         (Join-Path $out (Join-Path $Configuration $knownRelative)),
@@ -284,15 +275,19 @@ try {
     # numeric telemetry file below is exported from this build.
     $compileCommand = '"{0}" --build "{1}" --config {2} --target Telegram --parallel {3}' -f $cmake, $out, $Configuration, $jobs
     Invoke-BeygramStage 'configure' {
-        Invoke-InVsEnvironment 'Configure Windows x64' ($configure -f $repo, $ota, $compileLimit) -SuppressOutput
+        if ($hostedCompile) {
+            Invoke-RestrictedHostedStage 'Configure Windows x64' ($configure -f $repo, $ota, $compileLimit)
+        } else {
+            Invoke-InVsEnvironment 'Configure Windows x64' ($configure -f $repo, $ota, $compileLimit) -SuppressOutput
+        }
     }
     if ($hostedCompile) {
         Invoke-BeygramStage 'widget' {
             Confirm-HostedTelegramCompileProfile
-            Build-VerifiedWidgetHelper
+            Build-VerifiedWidgetHelper -RestrictedOutput
         }
         Invoke-BeygramStage 'compile' {
-            Invoke-HostedCompile 'Compile Windows x64' $compileCommand
+            Invoke-RestrictedHostedStage 'Compile Windows x64' $compileCommand -SampleCompile
         }
     } else {
         Invoke-BeygramStage 'compile' {
