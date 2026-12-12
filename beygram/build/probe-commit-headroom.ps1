@@ -96,6 +96,28 @@ function Get-BeygramPagefileRootKey {
     return $trimmed
 }
 
+function Get-BeygramEffectiveVolumeFreeBytes {
+    param($Volume)
+
+    try {
+        # DriveInfo distinguishes total unallocated bytes on the volume from
+        # bytes available to this caller when disk quotas apply. Both matter.
+        $total = Get-BeygramSpikeValue -InputObject $Volume -Name 'TotalFreeSpace'
+        $available = Get-BeygramSpikeValue -InputObject $Volume -Name 'AvailableFreeSpace'
+        if ($null -eq $total -or $null -eq $available) {
+            return $null
+        }
+        $totalBytes = [long]$total
+        $availableBytes = [long]$available
+        if ($totalBytes -lt 0 -or $availableBytes -lt 0) {
+            return $null
+        }
+        return [math]::Min($totalBytes, $availableBytes)
+    } catch {
+        return $null
+    }
+}
+
 function Get-BeygramSpikeDriveDecision {
     param(
         [object[]]$Drives = @(),
@@ -119,14 +141,10 @@ function Get-BeygramSpikeDriveDecision {
             if (-not $root) {
                 $root = [string](Get-BeygramSpikeValue -InputObject $drive -Name 'Name')
             }
-            $freeValue = Get-BeygramSpikeValue -InputObject $drive -Name 'FreeBytes'
-            if ($null -eq $freeValue) {
-                $freeValue = Get-BeygramSpikeValue -InputObject $drive -Name 'AvailableFreeSpace'
-            }
-            if (-not $root -or $null -eq $freeValue) {
+            $freeBytes = Get-BeygramEffectiveVolumeFreeBytes -Volume $drive
+            if (-not $root -or $null -eq $freeBytes) {
                 continue
             }
-            $freeBytes = [long]$freeValue
             $rootKey = Get-BeygramPagefileRootKey -Path $root
             if ($freeBytes -ge $requiredBytes -and -not $activeRoots.ContainsKey($rootKey)) {
                 [pscustomobject]@{ Root = $root; FreeBytes = $freeBytes }
@@ -623,15 +641,10 @@ function Get-BeygramActivePagefiles {
 }
 
 function Get-BeygramDriveCandidates {
-    # TotalFreeSpace is the correct local volume free space. The decision
-    # helper consumes it through the FreeBytes property.
     $result = @(
         foreach ($drive in [IO.DriveInfo]::GetDrives()) {
             if ($drive.DriveType -eq [IO.DriveType]::Fixed -and $drive.IsReady) {
-                [pscustomobject]@{
-                    Root = [string]$drive.Name
-                    FreeBytes = [long]$drive.TotalFreeSpace
-                }
+                $drive
             }
         }
     )
@@ -644,7 +657,7 @@ function Get-BeygramSelectedVolumeFreeBytes {
     foreach ($drive in [IO.DriveInfo]::GetDrives()) {
         if ($drive.DriveType -eq [IO.DriveType]::Fixed -and $drive.IsReady -and
             (Get-BeygramPagefileRootKey -Path ([string]$drive.Name)) -ceq $rootKey) {
-            return [long]$drive.TotalFreeSpace
+            return (Get-BeygramEffectiveVolumeFreeBytes -Volume $drive)
         }
     }
     return $null

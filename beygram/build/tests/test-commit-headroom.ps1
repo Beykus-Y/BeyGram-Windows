@@ -35,9 +35,9 @@ Assert-BeygramSpikeTrue ($script:BeygramSpikeMinStartupHeadroomBytes -eq (45 * $
 $requested = 32 * $GiB
 $decision = Get-BeygramSpikeDriveDecision `
     -Drives @(
-        [pscustomobject]@{ Root = 'C:\'; FreeBytes = 20 * $GiB },
-        [pscustomobject]@{ Root = 'D:\'; FreeBytes = 100 * $GiB },
-        [pscustomobject]@{ Root = 'E:\'; FreeBytes = 150 * $GiB }
+        [pscustomobject]@{ Root = 'C:\'; TotalFreeSpace = 20 * $GiB; AvailableFreeSpace = 20 * $GiB },
+        [pscustomobject]@{ Root = 'D:\'; TotalFreeSpace = 100 * $GiB; AvailableFreeSpace = 100 * $GiB },
+        [pscustomobject]@{ Root = 'E:\'; TotalFreeSpace = 150 * $GiB; AvailableFreeSpace = 150 * $GiB }
     ) `
     -RequestedBytes $requested `
     -ReserveBytes $reserve `
@@ -47,18 +47,37 @@ Assert-BeygramSpikeTrue ($decision.Root -ceq 'D:\') 'The active-pagefile volume 
 
 # Reserve guard: exactly size + reserve is eligible, one byte less is not.
 $exact = Get-BeygramSpikeDriveDecision `
-    -Drives @([pscustomobject]@{ Root = 'D:\'; FreeBytes = ($requested + $reserve) }) `
+    -Drives @([pscustomobject]@{ Root = 'D:\'; TotalFreeSpace = ($requested + $reserve); AvailableFreeSpace = ($requested + $reserve) }) `
     -RequestedBytes $requested -ReserveBytes $reserve -ActivePagefiles @()
 Assert-BeygramSpikeTrue ($null -ne $exact) 'A volume with exactly size + reserve was rejected.'
 $short = Get-BeygramSpikeDriveDecision `
-    -Drives @([pscustomobject]@{ Root = 'D:\'; FreeBytes = ($requested + $reserve - 1) }) `
+    -Drives @([pscustomobject]@{ Root = 'D:\'; TotalFreeSpace = ($requested + $reserve - 1); AvailableFreeSpace = ($requested + $reserve - 1) }) `
     -RequestedBytes $requested -ReserveBytes $reserve -ActivePagefiles @()
 Assert-BeygramSpikeTrue ($null -eq $short) 'A volume below size + reserve was selected.'
+
+# Both pre-creation selection and post-creation measurement use the same
+# conservative minimum. A large physical volume cannot bypass a caller quota.
+$quotaVolume = [pscustomobject]@{
+    Root = 'D:\'; TotalFreeSpace = 100 * $GiB; AvailableFreeSpace = ($requested + $reserve - 1)
+}
+$quotaBlocked = Get-BeygramSpikeDriveDecision -Drives @($quotaVolume) `
+    -RequestedBytes $requested -ReserveBytes $reserve -ActivePagefiles @()
+Assert-BeygramSpikeTrue ($null -eq $quotaBlocked) 'A volume was selected despite insufficient caller-available space.'
+Assert-BeygramSpikeTrue ((Get-BeygramEffectiveVolumeFreeBytes -Volume $quotaVolume) -eq ($requested + $reserve - 1)) 'The smaller caller-available counter did not determine effective space.'
+$physicalLower = [pscustomobject]@{ TotalFreeSpace = $reserve; AvailableFreeSpace = 100 * $GiB }
+Assert-BeygramSpikeTrue ((Get-BeygramEffectiveVolumeFreeBytes -Volume $physicalLower) -eq $reserve) 'The smaller total-volume counter did not determine effective space.'
+$missingTotal = [pscustomobject]@{ AvailableFreeSpace = 100 * $GiB }
+$missingAvailable = [pscustomobject]@{ TotalFreeSpace = 100 * $GiB }
+Assert-BeygramSpikeTrue ($null -eq (Get-BeygramEffectiveVolumeFreeBytes -Volume $missingTotal)) 'A missing total-volume counter was accepted.'
+Assert-BeygramSpikeTrue ($null -eq (Get-BeygramEffectiveVolumeFreeBytes -Volume $missingAvailable)) 'A missing caller-available counter was accepted.'
+$postQuota = [pscustomobject]@{ TotalFreeSpace = 100 * $GiB; AvailableFreeSpace = ($reserve - 1) }
+$postQuotaFree = Get-BeygramEffectiveVolumeFreeBytes -Volume $postQuota
+Assert-BeygramSpikeTrue (-not (Test-BeygramVolumeFreeReserve -FreeBytes $postQuotaFree -ReserveBytes $reserve)) 'The post-creation reserve accepted a caller quota below the floor.'
 
 # An active pagefile on the only eligible volume blocks selection entirely;
 # extension mode must never be inferred from this helper.
 $blocked = Get-BeygramSpikeDriveDecision `
-    -Drives @([pscustomobject]@{ Root = 'D:\'; FreeBytes = 100 * $GiB }) `
+    -Drives @([pscustomobject]@{ Root = 'D:\'; TotalFreeSpace = 100 * $GiB; AvailableFreeSpace = 100 * $GiB }) `
     -RequestedBytes $requested -ReserveBytes $reserve `
     -ActivePagefiles @('D:\pagefile.sys')
 Assert-BeygramSpikeTrue ($null -eq $blocked) 'A volume with an active pagefile was selected.'
@@ -175,7 +194,6 @@ $probeCode = (@(
 foreach ($forbidden in @(
         'Win32_PageFileSetting',
         'PagingFiles',
-        'AvailableFreeSpace',
         'Invoke-WebRequest',
         'Invoke-RestMethod',
         'Start-BitsTransfer',
@@ -189,7 +207,7 @@ Assert-BeygramSpikeTrue ($probeText.Contains('NtCreatePagingFile')) 'Probe no lo
 Assert-BeygramSpikeTrue ($probeText.Contains('GetPerformanceInfo')) 'Probe no longer measures GetPerformanceInfo.'
 Assert-BeygramSpikeTrue ($probeText.Contains('SeCreatePagefilePrivilege')) 'Probe no longer checks SeCreatePagefilePrivilege.'
 Assert-BeygramSpikeTrue ($probeText.Contains('IAcceptActivePagefileOnDisposableRunner')) 'Probe lost its disposable-runner accept guard.'
-Assert-BeygramSpikeTrue ($probeText.Contains('TotalFreeSpace')) 'Probe does not measure total local volume free space.'
+Assert-BeygramSpikeTrue ($probeText.Contains('TotalFreeSpace') -and $probeText.Contains('AvailableFreeSpace')) 'Probe does not measure both local volume and caller-available space.'
 Assert-BeygramSpikeTrue ($probeText.Contains('selected_volume_free_before_bytes')) 'Probe does not record selected-volume free space before creation.'
 Assert-BeygramSpikeTrue ($probeText.Contains('selected_volume_free_after_bytes')) 'Probe does not record selected-volume free space after creation.'
 Assert-BeygramSpikeTrue ($probeText.Contains('Test-BeygramStartupHeadroom')) 'Probe does not enforce the startup headroom floor.'
