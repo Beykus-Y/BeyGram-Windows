@@ -86,7 +86,7 @@ jobs:
       - name: Parse PowerShell build and smoke scripts
         shell: pwsh
         run: |
-          $scripts = @('beygram/build/build-windows.ps1', 'beygram/build/smoke-test.ps1', 'beygram/build/ensure-widget-rust.ps1', 'beygram/build/reuse-first-dev-handoff.ps1')
+          $scripts = @('beygram/build/build-windows.ps1', 'beygram/build/smoke-test.ps1', 'beygram/build/ensure-widget-rust.ps1', 'beygram/build/reuse-first-dev-handoff.ps1', 'beygram/build/telemetry.ps1', 'beygram/build/tests/test-build-telemetry.ps1', 'beygram/build/probe-commit-headroom.ps1', 'beygram/build/tests/test-commit-headroom.ps1')
           if (Test-Path -LiteralPath 'beygram/build/verify-ota-windows.ps1') {
             $scripts += 'beygram/build/verify-ota-windows.ps1'
           }
@@ -96,6 +96,11 @@ jobs:
             [void][Management.Automation.Language.Parser]::ParseFile((Resolve-Path $script).Path, [ref]$tokens, [ref]$errors)
             if ($errors.Count) { throw "PowerShell parse errors in ${script}: $errors" }
           }
+
+      - name: Unit-test commit-headroom activation decision logic
+        shell: pwsh
+        timeout-minutes: 3
+        run: ./beygram/build/tests/test-commit-headroom.ps1
 
       - name: Report base version
         run: |

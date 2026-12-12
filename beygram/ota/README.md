@@ -64,7 +64,10 @@ base proves its native preparation recipe matches. It verifies the original
 source, receiving job and SHA-256, restores read-only and uses the same pinned
 Rust with rust-src. Before the first downloadable DEV ZIP it only builds/runs
 the small Windows checks and the widget helper, not Telegram. Full A-to-B waits
-for the exact base to publish and has a fresh Windows time budget. No cold
+for the exact base to publish and has a fresh Windows time budget. The OTA
+job verifies the same fixed 32-GiB disposable-runner commit headroom as DEV
+before compiling either fixture. Builds 42 and 43 reuse the same CMake/MSBuild
+tree; only the generated OTA build identity changes. No cold
 fallback or production cache writes are allowed. The test job runs test_beygram_ota_contract and
 test_beygram_ota_archive with TDESKTOP_BUILD_UPDATE_TESTS=ON, followed by
 two authenticated versions in an offline non-admin profile on the disposable
