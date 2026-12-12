@@ -70,7 +70,8 @@ jobs:
           @echo off
           call "$vcvars" -vcvars_ver=14.44 10.0.26100.0 || exit /b 1
           cmake -S beygram/build/tests/windows-pch -B "$out" -A x64 -T "v143,version=%VCToolsVersion%,host=x64" || exit /b 1
-          cmake --build "$out" --config Release --parallel 1 || exit /b 1
+          cmake --build "$out" --config Release --parallel 1 -- /flp:logfile=$out\fixture-msbuild.log;verbosity=minimal || exit /b 1
+          if not exist "$out\fixture-msbuild.log" exit /b 1
           "$out\Release\windows-pch.exe" || exit /b 1
           "$out\Release\windows-pch-default.exe"
           exit /b %errorlevel%
