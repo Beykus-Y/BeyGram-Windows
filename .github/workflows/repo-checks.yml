@@ -64,7 +64,7 @@ jobs:
       - name: Verify only BeyGram workflows exist
         run: |
           set -euo pipefail
-          unexpected="$(find .github/workflows -type f ! -name 'repo-checks.yml' ! -name 'windows.yml')"
+          unexpected="$(find .github/workflows -type f ! -name 'repo-checks.yml' ! -name 'windows.yml' ! -name 'windows-pagefile-spike.yml')"
           if [ -n "$unexpected" ]; then
             echo "::error::unexpected workflow files: $unexpected"
             exit 1
@@ -86,12 +86,17 @@ jobs:
       - name: Parse PowerShell build and smoke scripts
         shell: pwsh
         run: |
-          foreach ($script in @('beygram/build/build-windows.ps1', 'beygram/build/smoke-test.ps1', 'beygram/build/ensure-widget-rust.ps1', 'beygram/build/reuse-first-dev-handoff.ps1', 'beygram/build/telemetry.ps1', 'beygram/build/tests/test-build-telemetry.ps1')) {
+          foreach ($script in @('beygram/build/build-windows.ps1', 'beygram/build/smoke-test.ps1', 'beygram/build/ensure-widget-rust.ps1', 'beygram/build/reuse-first-dev-handoff.ps1', 'beygram/build/telemetry.ps1', 'beygram/build/tests/test-build-telemetry.ps1', 'beygram/build/probe-commit-headroom.ps1', 'beygram/build/tests/test-commit-headroom.ps1')) {
             $errors = $null
             $tokens = $null
             [void][Management.Automation.Language.Parser]::ParseFile((Resolve-Path $script).Path, [ref]$tokens, [ref]$errors)
             if ($errors.Count) { throw "PowerShell parse errors in ${script}: $errors" }
           }
+
+      - name: Unit-test commit-headroom spike decision logic
+        shell: pwsh
+        timeout-minutes: 3
+        run: ./beygram/build/tests/test-commit-headroom.ps1
 
       - name: Report base version
         run: |
