@@ -1,0 +1,89 @@
+name: Windows commit-headroom spike (no secrets)
+
+# Draft-proof only: this workflow measures whether an additional fixed
+# 32 GiB pagefile raises the ACTIVE OS commit limit on the free disposable
+# windows-2025-vs2026 runner. It never builds, packages, publishes or uses
+# credentials, and it is not part of the production DEV pipeline in
+# windows.yml. Do not add it to that pipeline unless a hosted run of this
+# spike proves the increase and a follow-up review decides on activation.
+#
+# Evidence behind the spike:
+# - DEV run 48916565257 (job 150445514543) failed with MSVC C1060 after /MP1
+#   was verified, at 35546/35564 MiB committed (18 MiB headroom).
+# - Run 48934704630 (job 150505111041) proved +16 GiB exactly on this runner
+#   (commit limit 20261367808 -> 37441236992 bytes, new pagefile 16384 MiB),
+#   but that reaches only ~34.9 GiB at startup, below a useful margin. This
+#   follow-up therefore tests the fixed +32 GiB size (32768 MiB) only, and
+#   additionally requires >= 45 GiB of live startup headroom
+#   (commit limit minus commit total) after creation.
+# - Microsoft Learn Win32_PageFileSetting: startup settings, different from
+#   runtime Win32_PageFileUsage state, so WMI/registry edits alone cannot
+#   prove a same-boot increase.
+# - Microsoft Learn GetPerformanceInfo: CommitLimit can change if pagefiles
+#   have been added; the probe asserts that delta with Win32 counters.
+
+on:
+  pull_request:
+    branches: [DEV]
+    paths:
+      - '.github/workflows/windows-pagefile-spike.yml'
+      - '.github/workflows/repo-checks.yml'
+      - 'beygram/build/probe-commit-headroom.ps1'
+      - 'beygram/build/tests/test-commit-headroom.ps1'
+  workflow_dispatch:
+    inputs:
+      size_gib:
+        description: 'Fixed pagefile size for the spike (GiB)'
+        type: choice
+        options: ['32']
+        default: '32'
+        required: true
+
+concurrency:
+  group: win-commit-headroom-spike-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  spike:
+    name: Prove active commit-limit increase (no secrets)
+    if: github.repository == 'Beykus-Y/BeyGram-Windows' && (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 15
+    steps:
+      - name: Checkout spike sources only
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 1
+          submodules: false
+          persist-credentials: false
+
+      - name: Unit-test spike decision logic
+        shell: pwsh
+        timeout-minutes: 3
+        run: .\beygram\build\tests\test-commit-headroom.ps1
+
+      - name: Probe active commit limit with a fixed-size pagefile
+        shell: pwsh
+        timeout-minutes: 10
+        env:
+          SPIKE_SIZE_GIB: ${{ inputs.size_gib || '32' }}
+        run: |
+          $output = Join-Path $env:RUNNER_TEMP 'beygram-commit-headroom.json'
+          .\beygram\build\probe-commit-headroom.ps1 `
+            -SizeGiB ([int]$env:SPIKE_SIZE_GIB) `
+            -OutputPath $output `
+            -IAcceptActivePagefileOnDisposableRunner
+          if ($LASTEXITCODE -ne 0) { throw "Commit-headroom spike failed (exit $LASTEXITCODE)." }
+
+      - name: Upload bounded spike evidence
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: BeyGram-commit-headroom-spike-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/beygram-commit-headroom.json
+          if-no-files-found: ignore
+          retention-days: 7
