@@ -37,7 +37,11 @@ $versionFile = Join-Path $repo 'Telegram\build\version'
 $version = (Select-String -Path $versionFile -Pattern '^BeyGramVersion\s+(.+)$').Matches[0].Groups[1].Value.Trim()
 $qtVersion = '6.12.0'
 $env:QT = $qtVersion
-$telemetryDir = Join-Path $out 'build-telemetry'
+$telemetryDir = if ($env:RUNNER_TEMP) {
+    Join-Path $env:RUNNER_TEMP 'beygram-build-telemetry'
+} else {
+    Join-Path $out 'build-telemetry'
+}
 $telemetryPath = Join-Path $telemetryDir 'phases.jsonl'
 $telemetryScript = Join-Path $PSScriptRoot 'telemetry.ps1'
 if (-not (Test-Path -LiteralPath $telemetryScript -PathType Leaf)) {
@@ -170,11 +174,18 @@ function Invoke-HostedCompile {
         $Command,
         'exit /b %errorlevel%'
     )
+    $compileStarted = [DateTime]::UtcNow
+    $sampler = $null
     try {
         Set-Content -LiteralPath $script -Value $lines -Encoding ASCII
+        # Sample resources while the compiler runs. Samples are numeric only;
+        # they land on disk before a runner OOM can discard the job's output.
+        $sampler = Start-BeygramTelemetrySampler -TelemetryScript $telemetryScript `
+            -Path $telemetryPath -StartedAt $compileStarted
         Write-Host $Stage
-        $state = @{ Suppressed = 0; Truncated = 0 }
+        $state = @{ OutputLines = 0; Suppressed = 0; Truncated = 0 }
         & cmd.exe /d /c $script 2>&1 | ForEach-Object {
+            $state.OutputLines++
             $original = [string]$_
             $line = ConvertTo-BeygramBuildLine -Line $original -MaxLineLength $MaxLineLength
             if ($null -eq $line) {
@@ -187,6 +198,14 @@ function Invoke-HostedCompile {
             }
         }
         $exitCode = $LASTEXITCODE
+        Stop-BeygramTelemetrySampler $sampler
+        $sampler = $null
+        Write-BeygramTelemetry -Path $telemetryPath -Phase 'compile:progress' `
+            -StartedAt $compileStarted -Counters @{
+                output_lines     = $state.OutputLines
+                suppressed_lines = $state.Suppressed
+                truncated_lines  = $state.Truncated
+            }
         if ($state.Suppressed -gt 0) {
             Write-Host ("Suppressed {0} nonfatal LNK4099 PDB warning line(s); exit status unchanged." -f $state.Suppressed)
         }
@@ -197,6 +216,7 @@ function Invoke-HostedCompile {
             throw "$Stage failed (exit $exitCode)."
         }
     } finally {
+        Stop-BeygramTelemetrySampler $sampler
         Remove-Item -LiteralPath $script -Force -ErrorAction SilentlyContinue
     }
 }
@@ -260,18 +280,9 @@ try {
     $jobs = if ($hostedCompile) { 1 } else { 3 }
     $compileLimit = if ($hostedCompile) { '-DBEYGRAM_LIMIT_MSVC_PROCESSES=ON' } else { '-DBEYGRAM_LIMIT_MSVC_PROCESSES=OFF' }
     $configure = 'cd /d "{0}\Telegram" && call configure.bat x64 -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON -D TDESKTOP_API_TEST=OFF -D "TDESKTOP_API_ID=%BEYGRAM_API_ID%" -D "TDESKTOP_API_HASH=%BEYGRAM_API_HASH%" {1} {2}'
+    # No MSBuild text log is produced in the credentialed job. Only the fixed
+    # numeric telemetry file below is exported from this build.
     $compileCommand = '"{0}" --build "{1}" --config {2} --target Telegram --parallel {3}' -f $cmake, $out, $Configuration, $jobs
-    if ($hostedCompile) {
-        # Keep the raw MSBuild log outside the uploaded telemetry directory;
-        # CI sanitizes it before publishing. RUNNER_TEMP is always present on
-        # the hosted runner.
-        $compileLog = if ($env:RUNNER_TEMP) {
-            Join-Path $env:RUNNER_TEMP 'beygram-telegram-msbuild.log'
-        } else {
-            Join-Path $telemetryDir 'telegram-msbuild.log'
-        }
-        $compileCommand = '"{0}" --build "{1}" --config {2} --target Telegram --parallel {3} -- /flp:logfile={4};verbosity=minimal' -f $cmake, $out, $Configuration, $jobs, $compileLog
-    }
     Invoke-BeygramStage 'configure' {
         Invoke-InVsEnvironment 'Configure Windows x64' ($configure -f $repo, $ota, $compileLimit) -SuppressOutput
     }

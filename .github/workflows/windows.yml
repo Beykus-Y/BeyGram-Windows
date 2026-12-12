@@ -70,8 +70,7 @@ jobs:
           @echo off
           call "$vcvars" -vcvars_ver=14.44 10.0.26100.0 || exit /b 1
           cmake -S beygram/build/tests/windows-pch -B "$out" -A x64 -T "v143,version=%VCToolsVersion%,host=x64" || exit /b 1
-          cmake --build "$out" --config Release --parallel 1 -- /flp:logfile=$out\fixture-msbuild.log;verbosity=minimal || exit /b 1
-          if not exist "$out\fixture-msbuild.log" exit /b 1
+          cmake --build "$out" --config Release --parallel 1 || exit /b 1
           "$out\Release\windows-pch.exe" || exit /b 1
           "$out\Release\windows-pch-default.exe"
           exit /b %errorlevel%
@@ -88,7 +87,7 @@ jobs:
             throw 'Unexpected MSVC flags: hosted uses /FI and /MP1 without PCH, normal retains PCH.'
           }
 
-      - name: Verify bounded build log filtering and phase telemetry
+      - name: Verify bounded build telemetry contract
         shell: pwsh
         timeout-minutes: 2
         run: .\beygram\build\tests\test-build-telemetry.ps1
@@ -360,45 +359,13 @@ jobs:
           BEYGRAM_API_HASH: ${{ secrets.BEYGRAM_API_HASH }}
         run: .\beygram\build\build-windows.ps1 -Configuration Release -SkipDependencies -PortableOnly
 
-      - name: Sanitize bounded build telemetry
-        if: always()
-        continue-on-error: true
-        shell: pwsh
-        env:
-          BEYGRAM_API_ID: ${{ secrets.BEYGRAM_API_ID }}
-          BEYGRAM_API_HASH: ${{ secrets.BEYGRAM_API_HASH }}
-        run: |
-          $source = Join-Path $env:RUNNER_TEMP 'beygram-telegram-msbuild.log'
-          if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { exit 0 }
-          $destination = Join-Path (Get-Location) 'out/build-telemetry/telegram-msbuild.log'
-          New-Item -ItemType Directory -Force (Split-Path -Parent $destination) | Out-Null
-          $temp = "$destination.sanitized"
-          try {
-            $reader = [IO.File]::OpenText((Resolve-Path -LiteralPath $source).Path)
-            $writer = [IO.File]::CreateText($temp)
-            try {
-              while ($null -ne ($line = $reader.ReadLine())) {
-                if ($env:BEYGRAM_API_ID) { $line = $line.Replace($env:BEYGRAM_API_ID, '[api id]') }
-                if ($env:BEYGRAM_API_HASH) { $line = $line.Replace($env:BEYGRAM_API_HASH, '[api hash]') }
-                $writer.WriteLine($line)
-              }
-            } finally {
-              $reader.Dispose()
-              $writer.Dispose()
-            }
-            Move-Item -LiteralPath $temp -Destination $destination -Force
-          } catch {
-            Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue
-            throw
-          }
-
       - name: Upload bounded build telemetry
         if: always()
         continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: BeyGram-DEV-build-telemetry-${{ github.run_id }}-${{ github.run_attempt }}
-          path: out/build-telemetry/
+          path: ${{ runner.temp }}/beygram-build-telemetry/phases.jsonl
           if-no-files-found: warn
           retention-days: 7
 
