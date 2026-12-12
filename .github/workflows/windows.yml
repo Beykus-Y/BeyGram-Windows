@@ -17,6 +17,8 @@ on:
       - 'beygram/build/reuse-first-dev-handoff.ps1'
       - 'beygram/build/telemetry.ps1'
       - 'beygram/build/tests/test-build-telemetry.ps1'
+      - 'beygram/build/probe-commit-headroom.ps1'
+      - 'beygram/build/tests/test-commit-headroom.ps1'
       - 'Telegram/cmake/lib_widget_helper_rust.cmake'
       - 'Telegram/cmake/build_widget_helper_rust.cmake'
       - 'Telegram/cmake/telegram_widget_helper.cmake'
@@ -92,6 +94,11 @@ jobs:
         timeout-minutes: 2
         run: .\beygram\build\tests\test-build-telemetry.ps1
 
+      - name: Verify commit-headroom activation decision logic
+        shell: pwsh
+        timeout-minutes: 3
+        run: .\beygram\build\tests\test-commit-headroom.ps1
+
       - name: Verify the dependency bundle contract on Windows
         shell: pwsh
         run: python -m unittest discover -s beygram/build -p 'test_prepare_handoff.py'
@@ -115,6 +122,14 @@ jobs:
         timeout-minutes: 30
         env:
           DEPENDENCY_SHA256: ${{ steps.previous.outputs.sha256 }}
+          BEYGRAM_PAGEFILE_REPOSITORY: ${{ github.repository }}
+          BEYGRAM_PAGEFILE_EVENT_NAME: ${{ github.event_name }}
+          BEYGRAM_PAGEFILE_REF_NAME: ${{ github.ref_name }}
+          BEYGRAM_PAGEFILE_BASE_REF: ${{ github.base_ref }}
+          BEYGRAM_PAGEFILE_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          BEYGRAM_PAGEFILE_RUNNER_OS: ${{ runner.os }}
+          BEYGRAM_PAGEFILE_RUNNER_ARCH: ${{ runner.arch }}
+          BEYGRAM_PAGEFILE_RUNNER_ENV: ${{ runner.environment }}
         run: |
           $root = Split-Path -Parent $env:GITHUB_WORKSPACE
           $zip = Join-Path $env:RUNNER_TEMP 'beygram-prepare-handoff\inputs.zip'
@@ -122,6 +137,15 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Could not verify or restore prepared dependencies.' }
           Remove-Item -LiteralPath $zip -Force
           .\beygram\build\ensure-widget-rust.ps1
+          $output = Join-Path $env:RUNNER_TEMP 'beygram-commit-headroom.json'
+          Remove-Item -LiteralPath 'Env:BEYGRAM_API_ID' -ErrorAction SilentlyContinue
+          Remove-Item -LiteralPath 'Env:BEYGRAM_API_HASH' -ErrorAction SilentlyContinue
+          $pwsh = (Get-Process -Id $PID).Path
+          if (-not $pwsh) { $pwsh = 'pwsh' }
+          & $pwsh -NoProfile -NonInteractive -File .\beygram\build\probe-commit-headroom.ps1 -SizeGiB 32 -OutputPath $output -IAcceptActivePagefileOnDisposableRunner
+          if ($LASTEXITCODE -ne 0) { throw 'Commit-headroom activation failed; see bounded numeric evidence.' }
+          $evidence = Get-Content -Raw -LiteralPath $output | ConvertFrom-Json
+          if ($evidence.result -cne 'activated' -or [long]$evidence.size_gib -ne 32 -or [long]$evidence.startup_headroom_bytes -lt 48318382080 -or $evidence.error_code) { throw 'Commit-headroom activation evidence invalid.' }
           .\beygram\build\build-windows.ps1 -Configuration Release -SkipDependencies -WidgetHelperOnly
 
       - name: Select dependency preparation only if its inputs changed
@@ -134,6 +158,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Could not identify dependency inputs in the PR diff.' }
           $needed = @($changed | Where-Object { $_ -match '^(Telegram/build/prepare/|beygram/build/build-windows[.]ps1$|[.]gitmodules$|cmake$)' }).Count -gt 0
           "needed=$($needed.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+
+      - name: Require the warm-cache activation gate when dependencies are unchanged
+        if: steps.changed_dependencies.outputs.needed != 'true'
+        shell: pwsh
+        env:
+          CACHE_HIT: ${{ steps.previous_cache.outputs.cache-hit }}
+        run: if ($env:CACHE_HIT -cne 'true') { throw 'Exact warm dependency cache is required for the unchanged-dependencies gate; refusing a green cache-skip.' }
 
       - name: Validate the Rust library and bindings before starting Qt/WebRTC
         if: steps.changed_dependencies.outputs.needed == 'true' && steps.previous_cache.outputs.cache-hit != 'true'
@@ -325,6 +356,29 @@ jobs:
         shell: pwsh
         timeout-minutes: 10
         run: .\beygram\build\ensure-widget-rust.ps1
+
+      - name: Activate fixed 32 GiB commit headroom before credentials
+        shell: pwsh
+        timeout-minutes: 10
+        env:
+          BEYGRAM_PAGEFILE_REPOSITORY: ${{ github.repository }}
+          BEYGRAM_PAGEFILE_EVENT_NAME: ${{ github.event_name }}
+          BEYGRAM_PAGEFILE_REF_NAME: ${{ github.ref_name }}
+          BEYGRAM_PAGEFILE_BASE_REF: ${{ github.base_ref }}
+          BEYGRAM_PAGEFILE_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          BEYGRAM_PAGEFILE_RUNNER_OS: ${{ runner.os }}
+          BEYGRAM_PAGEFILE_RUNNER_ARCH: ${{ runner.arch }}
+          BEYGRAM_PAGEFILE_RUNNER_ENV: ${{ runner.environment }}
+        run: |
+          $output = Join-Path $env:RUNNER_TEMP 'beygram-commit-headroom.json'
+          Remove-Item -LiteralPath 'Env:BEYGRAM_API_ID' -ErrorAction SilentlyContinue
+          Remove-Item -LiteralPath 'Env:BEYGRAM_API_HASH' -ErrorAction SilentlyContinue
+          $pwsh = (Get-Process -Id $PID).Path
+          if (-not $pwsh) { $pwsh = 'pwsh' }
+          & $pwsh -NoProfile -NonInteractive -File .\beygram\build\probe-commit-headroom.ps1 -SizeGiB 32 -OutputPath $output -IAcceptActivePagefileOnDisposableRunner
+          if ($LASTEXITCODE -ne 0) { throw 'Commit-headroom activation failed; see bounded numeric evidence.' }
+          $evidence = Get-Content -Raw -LiteralPath $output | ConvertFrom-Json
+          if ($evidence.result -cne 'activated' -or [long]$evidence.size_gib -ne 32 -or [long]$evidence.startup_headroom_bytes -lt 48318382080 -or $evidence.error_code) { throw 'Commit-headroom activation evidence invalid.' }
 
       - name: Check production API credentials before app compilation
         shell: pwsh
