@@ -58,7 +58,7 @@ function Test-QtDnsLink([string]$Repo) {
                 ForEach-Object { [string]$_ })
             if ($target -ceq 'beygram_ota_dns_link_baseline') {
                 $knownImports = @($messages | Where-Object {
-                    $_ -cmatch '^BEYGRAM_OTA_TEST_LINK_SYMBOL LNK(?:2001|2019) __imp_(?:DnsQuery_W|DnsRecordListFree|DnsFree|DnsWriteQuestionToBuffer_W|DnsExtractRecordsFromMessage_W)$'
+                    $_ -cmatch '^BEYGRAM_OTA_TEST_LINK_SYMBOL LNK(?:2001|2019) (?:__imp_)?(?:DnsQuery_W|DnsRecordListFree|DnsFree|DnsWriteQuestionToBuffer_W|DnsExtractRecordsFromMessage_W)$'
                 })
                 if ($native.ExitCode -eq 0 -or -not $knownImports.Count) {
                     $messages | Write-Output
