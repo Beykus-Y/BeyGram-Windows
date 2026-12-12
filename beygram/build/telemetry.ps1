@@ -218,18 +218,46 @@ function Stop-BeygramTelemetrySampler {
     }
 }
 
+function ConvertTo-BeygramOtaTestLinkDetail {
+    param([string]$Line)
+
+    # Only for the non-distributable OTA test build. Never forward a native
+    # line, source/response-file path, demangled message, or referring symbol.
+    if ($Line -cmatch '\berror (LNK2001|LNK2019): unresolved external symbol.+?\(((?:__imp_)?\?[A-Za-z0-9_?$@]{1,159})\)(?: referenced in function | \[|$)') {
+        return "BEYGRAM_OTA_TEST_LINK_SYMBOL $($Matches[1]) $($Matches[2])"
+    }
+    if ($Line -cmatch '\berror (LNK2001|LNK2019): unresolved external symbol ((?:__imp_)?[A-Za-z_][A-Za-z0-9_]{0,119})(?: referenced in function | \[|$)') {
+        return "BEYGRAM_OTA_TEST_LINK_SYMBOL $($Matches[1]) $($Matches[2])"
+    }
+    if ($Line -cmatch '\berror LNK1120:\s+([1-9][0-9]{0,3}) unresolved externals?\b') {
+        return "BEYGRAM_OTA_TEST_LINK_COUNT $($Matches[1])"
+    }
+}
+
 function Invoke-BeygramRestrictedCommand {
     param(
-        [Parameter(Mandatory = $true)][string]$BatchPath
+        [Parameter(Mandatory = $true)][string]$BatchPath,
+        [switch]$OtaTestLinkDetail
     )
 
     # Do not publish native text, even after replacing known secret literals.
     # A finite set of compiler/runner diagnostics is useful without echoing
     # paths, response-file contents, command lines or compiler messages.
     $PSNativeCommandUseErrorActionPreference = $false
-    $state = @{ OutputLines = 0; Seen = @{} }
+    $state = @{ OutputLines = 0; Seen = @{}; TestLinkSymbols = @{}; TestLinkCount = $false }
     & cmd.exe /d /c $BatchPath 2>&1 | ForEach-Object {
         $state.OutputLines++
+        if ($OtaTestLinkDetail -and ($state.TestLinkSymbols.Count -lt 4 -or -not $state.TestLinkCount)) {
+            $detail = ConvertTo-BeygramOtaTestLinkDetail -Line ([string]$_)
+            if ($detail -clike 'BEYGRAM_OTA_TEST_LINK_SYMBOL *' -and $state.TestLinkSymbols.Count -lt 4 -and
+                    -not $state.TestLinkSymbols.ContainsKey($detail)) {
+                $state.TestLinkSymbols[$detail] = $true
+                Write-Host $detail
+            } elseif ($detail -clike 'BEYGRAM_OTA_TEST_LINK_COUNT *' -and -not $state.TestLinkCount) {
+                $state.TestLinkCount = $true
+                Write-Host $detail
+            }
+        }
         if ([string]$_ -match '(?i)\b(?:fatal )?error\s+(C1060|C1076|C3859|C1083|LNK1102|LNK1120|LNK1181|LNK2001|LNK2019|MSB6006|MSB8066)\s*:') {
             $code = $Matches[1].ToUpperInvariant()
             if (-not $state.Seen.ContainsKey($code)) {

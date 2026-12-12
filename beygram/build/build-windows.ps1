@@ -170,7 +170,8 @@ function Invoke-RestrictedHostedStage {
     param(
         [Parameter(Mandatory = $true)][string]$Stage,
         [Parameter(Mandatory = $true)][string]$Command,
-        [switch]$SampleCompile
+        [switch]$SampleCompile,
+        [switch]$OtaTestLinkDetail
     )
     $script = Join-Path ([System.IO.Path]::GetTempPath()) ("beygram-build-" + [guid]::NewGuid().ToString('N') + ".cmd")
     $quote = [char]34
@@ -192,7 +193,10 @@ function Invoke-RestrictedHostedStage {
         }
         Write-Host $Stage
         try {
-            $result = Invoke-BeygramRestrictedCommand -BatchPath $script
+            if ($OtaTestLinkDetail -and (-not $OtaVerification -or $ApiId -or $ApiHash)) {
+                throw 'Link symbol diagnostics are restricted to the isolated, no-credentials OTA fixture.'
+            }
+            $result = Invoke-BeygramRestrictedCommand -BatchPath $script -OtaTestLinkDetail:$OtaTestLinkDetail
         } catch {
             throw "$Stage could not complete its native command."
         }
@@ -314,7 +318,7 @@ try {
         }
         if ($OtaTestsOnly) { return }
         Invoke-BeygramStage 'compile' {
-            Invoke-RestrictedHostedStage 'Compile Windows x64' $compileCommand -SampleCompile
+            Invoke-RestrictedHostedStage 'Compile Windows x64' $compileCommand -SampleCompile -OtaTestLinkDetail:$OtaVerification
         }
     } else {
         Invoke-BeygramStage 'compile' {
