@@ -15,6 +15,17 @@ if (NOT "/MP" IN_LIST upstream_flags)
 endif ()
 set(BEYGRAM_LIMIT_MSVC_PROCESSES ON)
 include("${beygram_root}/beygram/build/windows-compile-options.cmake")
+get_target_property(hosted_flags common_options INTERFACE_COMPILE_OPTIONS)
+if (NOT "/MP1" IN_LIST hosted_flags)
+    message(FATAL_ERROR "Hosted profile must use exactly /MP1: ${hosted_flags}")
+endif ()
+foreach (flag IN LISTS hosted_flags)
+    if (flag MATCHES "^/MP")
+        if (NOT flag STREQUAL "/MP1")
+            message(FATAL_ERROR "Unexpected MSVC parallel flag in hosted profile: ${flag}")
+        endif ()
+    endif ()
+endforeach ()
 
 # Neither source includes the fixture PCH itself: builds must inject it in
 # both modes. Keep the second target to ensure /MP changes are target-scoped.

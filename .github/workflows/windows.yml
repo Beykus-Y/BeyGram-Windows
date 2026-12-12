@@ -15,6 +15,8 @@ on:
       - 'beygram/build/build-windows.ps1'
       - 'beygram/build/ensure-widget-rust.ps1'
       - 'beygram/build/reuse-first-dev-handoff.ps1'
+      - 'beygram/build/telemetry.ps1'
+      - 'beygram/build/tests/test-build-telemetry.ps1'
       - 'Telegram/cmake/lib_widget_helper_rust.cmake'
       - 'Telegram/cmake/build_widget_helper_rust.cmake'
       - 'Telegram/cmake/telegram_widget_helper.cmake'
@@ -57,7 +59,7 @@ jobs:
           if (!(Test-Path -LiteralPath $vcvars -PathType Leaf)) { throw 'vcvars64.bat not found.' }
           "BEYGRAM_VCVARS=$vcvars" >> $env:GITHUB_ENV
 
-      - name: Verify hosted two-worker forced includes and local PCH with MSVC
+      - name: Verify hosted serial forced includes and local PCH with MSVC
         shell: pwsh
         timeout-minutes: 8
         run: |
@@ -80,10 +82,15 @@ jobs:
           if ($serial -cnotmatch '<ForcedIncludeFiles>[^<]*fixture-pch\.h' -or
               $serial -cmatch '<PrecompiledHeader>(Use|Create)</PrecompiledHeader>' -or
               $serial -cnotmatch '<MultiProcessorCompilation>true</MultiProcessorCompilation>' -or
-              $serial -cnotmatch '<ProcessorNumber>2</ProcessorNumber>' -or
+              $serial -cnotmatch '<ProcessorNumber>1</ProcessorNumber>' -or
               $normal -cnotmatch '<PrecompiledHeader>(Use|Create)</PrecompiledHeader>') {
-            throw 'Unexpected MSVC flags: hosted uses /FI and /MP2 without PCH, normal retains PCH.'
+            throw 'Unexpected MSVC flags: hosted uses /FI and /MP1 without PCH, normal retains PCH.'
           }
+
+      - name: Verify bounded build log filtering and phase telemetry
+        shell: pwsh
+        timeout-minutes: 2
+        run: .\beygram\build\tests\test-build-telemetry.ps1
 
       - name: Verify the dependency bundle contract on Windows
         shell: pwsh
@@ -351,6 +358,48 @@ jobs:
           BEYGRAM_API_ID: ${{ secrets.BEYGRAM_API_ID }}
           BEYGRAM_API_HASH: ${{ secrets.BEYGRAM_API_HASH }}
         run: .\beygram\build\build-windows.ps1 -Configuration Release -SkipDependencies -PortableOnly
+
+      - name: Sanitize bounded build telemetry
+        if: always()
+        continue-on-error: true
+        shell: pwsh
+        env:
+          BEYGRAM_API_ID: ${{ secrets.BEYGRAM_API_ID }}
+          BEYGRAM_API_HASH: ${{ secrets.BEYGRAM_API_HASH }}
+        run: |
+          $source = Join-Path $env:RUNNER_TEMP 'beygram-telegram-msbuild.log'
+          if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { exit 0 }
+          $destination = Join-Path (Get-Location) 'out/build-telemetry/telegram-msbuild.log'
+          New-Item -ItemType Directory -Force (Split-Path -Parent $destination) | Out-Null
+          $temp = "$destination.sanitized"
+          try {
+            $reader = [IO.File]::OpenText((Resolve-Path -LiteralPath $source).Path)
+            $writer = [IO.File]::CreateText($temp)
+            try {
+              while ($null -ne ($line = $reader.ReadLine())) {
+                if ($env:BEYGRAM_API_ID) { $line = $line.Replace($env:BEYGRAM_API_ID, '[api id]') }
+                if ($env:BEYGRAM_API_HASH) { $line = $line.Replace($env:BEYGRAM_API_HASH, '[api hash]') }
+                $writer.WriteLine($line)
+              }
+            } finally {
+              $reader.Dispose()
+              $writer.Dispose()
+            }
+            Move-Item -LiteralPath $temp -Destination $destination -Force
+          } catch {
+            Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue
+            throw
+          }
+
+      - name: Upload bounded build telemetry
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: BeyGram-DEV-build-telemetry-${{ github.run_id }}-${{ github.run_attempt }}
+          path: out/build-telemetry/
+          if-no-files-found: warn
+          retention-days: 7
 
       - name: Verify package and cold start with a fresh profile
         shell: pwsh
