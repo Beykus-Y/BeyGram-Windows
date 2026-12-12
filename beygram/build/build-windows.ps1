@@ -24,6 +24,8 @@ param(
     [switch]$SkipPackage,
     [switch]$Fresh,
     [switch]$PortableOnly,
+    [switch]$OtaVerification,
+    [switch]$OtaTestsOnly,
     [switch]$PrepareOnly,
     [switch]$WidgetHelperOnly
 )
@@ -49,6 +51,12 @@ if (-not (Test-Path -LiteralPath $telemetryScript -PathType Leaf)) {
 }
 . $telemetryScript
 
+if ($OtaTestsOnly -and -not $OtaVerification) { throw 'OTA component mode requires isolated verification.' }
+if ($OtaVerification -and ($WidgetHelperOnly -or $env:GITHUB_ACTIONS -cne 'true' -or
+        $env:GITHUB_EVENT_NAME -cne 'pull_request' -or $env:GITHUB_REPOSITORY -cne 'Beykus-Y/BeyGram-Windows' -or
+        -not $PortableOnly -or $UseTestCredentials -or $ApiId -or $ApiHash)) {
+    throw 'OTA verification is isolated to the repository pull-request runner without production API credentials.'
+}
 if ($UseTestCredentials -and $env:GITHUB_ACTIONS -eq 'true') {
     throw 'Test credentials cannot be used in a distributable CI build.'
 }
@@ -59,7 +67,7 @@ if ($UseTestCredentials) {
 if ($WidgetHelperOnly -and (-not $SkipDependencies -or $PrepareOnly -or $PortableOnly)) {
     throw 'WidgetHelperOnly is a non-distributable test and requires SkipDependencies.'
 }
-if (-not $PrepareOnly -and -not $WidgetHelperOnly -and ($ApiId -cnotmatch '^[1-9]\d{0,9}$' -or $ApiHash -cnotmatch '^[0-9a-fA-F]{32}$')) {
+if (-not $PrepareOnly -and -not $WidgetHelperOnly -and -not $OtaVerification -and ($ApiId -cnotmatch '^[1-9]\d{0,9}$' -or $ApiHash -cnotmatch '^[0-9a-fA-F]{32}$')) {
     throw 'Telegram API credentials are missing. Pass -ApiId/-ApiHash, set BEYGRAM_API_ID/BEYGRAM_API_HASH, or use -UseTestCredentials for a local test build.'
 }
 
@@ -162,7 +170,8 @@ function Invoke-RestrictedHostedStage {
     param(
         [Parameter(Mandatory = $true)][string]$Stage,
         [Parameter(Mandatory = $true)][string]$Command,
-        [switch]$SampleCompile
+        [switch]$SampleCompile,
+        [switch]$OtaTestLinkDetail
     )
     $script = Join-Path ([System.IO.Path]::GetTempPath()) ("beygram-build-" + [guid]::NewGuid().ToString('N') + ".cmd")
     $quote = [char]34
@@ -184,7 +193,10 @@ function Invoke-RestrictedHostedStage {
         }
         Write-Host $Stage
         try {
-            $result = Invoke-BeygramRestrictedCommand -BatchPath $script
+            if ($OtaTestLinkDetail -and (-not $OtaVerification -or $ApiId -or $ApiHash)) {
+                throw 'Link symbol diagnostics are restricted to the isolated, no-credentials OTA fixture.'
+            }
+            $result = Invoke-BeygramRestrictedCommand -BatchPath $script -OtaTestLinkDetail:$OtaTestLinkDetail
         } catch {
             throw "$Stage could not complete its native command."
         }
@@ -255,12 +267,12 @@ try {
     $env:BEYGRAM_API_HASH = $ApiHash
     $ota = '-D BEYGRAM_OTA_BUILD=0 -D BEYGRAM_OTA_CHANNEL= -D BEYGRAM_OTA_VERSION= -D BEYGRAM_OTA_PUBLIC_KEY_FILE='
     if ($env:BEYGRAM_OTA_CHANNEL) {
-        if ($env:BEYGRAM_OTA_CHANNEL -cne 'dev' -or $env:BEYGRAM_OTA_BUILD -cnotmatch '^[1-9]\d{0,14}$' -or
+        if ($env:BEYGRAM_OTA_CHANNEL -cne 'dev' -or $env:BEYGRAM_OTA_BUILD -cnotmatch '^[1-9]\d{0,9}$' -or
             -not (Test-Path -LiteralPath $env:BEYGRAM_OTA_PUBLIC_KEY_FILE -PathType Leaf)) {
             throw 'Invalid or missing DEV OTA build configuration.'
         }
-        $integration = @((Join-Path $repo 'CMakeLists.txt'), (Join-Path $repo 'Telegram\CMakeLists.txt'))
-        if (-not (Select-String -LiteralPath $integration -Pattern 'BEYGRAM_OTA_PUBLIC_KEY_FILE' -Quiet)) {
+        $integration = Join-Path $repo 'Telegram\cmake\beygram_ota.cmake'
+        if (-not (Test-Path -LiteralPath $integration -PathType Leaf)) {
             throw 'This revision does not have a DEV OTA client trust pin.'
         }
         $env:BEYGRAM_OTA_VERSION = $version
@@ -270,15 +282,33 @@ try {
     $hostedCompile = $env:GITHUB_ACTIONS -ceq 'true'
     $jobs = if ($hostedCompile) { 1 } else { 3 }
     $compileLimit = if ($hostedCompile) { '-DBEYGRAM_LIMIT_MSVC_PROCESSES=ON' } else { '-DBEYGRAM_LIMIT_MSVC_PROCESSES=OFF' }
-    $configure = 'cd /d "{0}\Telegram" && call configure.bat x64 -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON -D TDESKTOP_API_TEST=OFF -D "TDESKTOP_API_ID=%BEYGRAM_API_ID%" -D "TDESKTOP_API_HASH=%BEYGRAM_API_HASH%" {1} {2}'
+    $credentials = '-D TDESKTOP_API_TEST=OFF -D TDESKTOP_BUILD_UPDATE_TESTS=OFF -D "TDESKTOP_API_ID=%BEYGRAM_API_ID%" -D "TDESKTOP_API_HASH=%BEYGRAM_API_HASH%"'
+    if ($OtaVerification) {
+        if (-not $env:BEYGRAM_OTA_BUILD -or $env:BEYGRAM_OTA_CHANNEL -cne 'dev') {
+            throw 'Isolated verification requires a numbered build and an ephemeral trust pin.'
+        }
+        $credentials = '-D TDESKTOP_API_TEST=ON -D TDESKTOP_BUILD_UPDATE_TESTS=ON'
+    }
+    $configure = 'cd /d "{0}\Telegram" && call configure.bat x64 -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON {1} {2} {3}'
     # No MSBuild text log is produced in the credentialed job. Only the fixed
     # numeric telemetry file below is exported from this build.
     $compileCommand = '"{0}" --build "{1}" --config {2} --target Telegram --parallel {3}' -f $cmake, $out, $Configuration, $jobs
     Invoke-BeygramStage 'configure' {
         if ($hostedCompile) {
-            Invoke-RestrictedHostedStage 'Configure Windows x64' ($configure -f $repo, $ota, $compileLimit)
+            Invoke-RestrictedHostedStage 'Configure Windows x64' ($configure -f $repo, $credentials, $ota, $compileLimit)
         } else {
-            Invoke-InVsEnvironment 'Configure Windows x64' ($configure -f $repo, $ota, $compileLimit) -SuppressOutput
+            Invoke-InVsEnvironment 'Configure Windows x64' ($configure -f $repo, $credentials, $ota, $compileLimit) -SuppressOutput
+        }
+    }
+    if ($OtaVerification) {
+        Invoke-InVsEnvironment 'Compile the Windows OTA contract and archive tests' ('"{0}" --build "{1}" --config {2} --target test_beygram_ota_contract test_beygram_ota_archive --parallel {3}' -f $cmake, $out, $Configuration, $jobs)
+        foreach ($target in 'test_beygram_ota_contract.exe', 'test_beygram_ota_archive.exe') {
+            $test = Get-ChildItem -LiteralPath $out -Recurse -Filter $target -File |
+                Where-Object { $_.Directory.Name -in 'Release','out' } | Select-Object -First 1
+            if (-not $test) { throw "Missing $target." }
+            & $test.FullName
+            if ($LASTEXITCODE -ne 0) { throw "$target failed." }
+            Write-Output "PASS: $target"
         }
     }
     if ($hostedCompile) {
@@ -286,8 +316,9 @@ try {
             Confirm-HostedTelegramCompileProfile
             Build-VerifiedWidgetHelper -RestrictedOutput
         }
+        if ($OtaTestsOnly) { return }
         Invoke-BeygramStage 'compile' {
-            Invoke-RestrictedHostedStage 'Compile Windows x64' $compileCommand -SampleCompile
+            Invoke-RestrictedHostedStage 'Compile Windows x64' $compileCommand -SampleCompile -OtaTestLinkDetail:$OtaVerification
         }
     } else {
         Invoke-BeygramStage 'compile' {
@@ -352,8 +383,8 @@ if ((Test-Path $windeployqt) -and (Test-Path $qtShared)) {
 $source = git -C $repo rev-parse HEAD
 if ($LASTEXITCODE -ne 0 -or $source -cnotmatch '^[0-9a-f]{40}$') { throw 'Missing package source revision.' }
 [ordered]@{
-    build = if ($env:GITHUB_RUN_NUMBER) { [long]$env:GITHUB_RUN_NUMBER } else { 0 }
-    channel = if ($env:GITHUB_REF -ceq 'refs/heads/DEV') { 'dev' } else { 'local' }
+    build = if ($OtaVerification) { [long]$env:BEYGRAM_OTA_BUILD } elseif ($env:GITHUB_RUN_NUMBER) { [long]$env:GITHUB_RUN_NUMBER } else { 0 }
+    channel = if ($OtaVerification -or $env:GITHUB_REF -ceq 'refs/heads/DEV') { 'dev' } else { 'local' }
     version = $version
     source_sha = $source
 } | ConvertTo-Json -Compress | Set-Content -LiteralPath (Join-Path $dist 'beygram-build.json') -Encoding utf8NoBOM

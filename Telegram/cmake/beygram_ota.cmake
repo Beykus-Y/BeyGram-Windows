@@ -1,0 +1,74 @@
+# No key or identity in the ordinary build: do not contact GitHub or apply an update.
+set(BEYGRAM_OTA_BUILD "0" CACHE STRING "Signed BeyGram Windows OTA build number")
+set(BEYGRAM_OTA_CHANNEL "" CACHE STRING "Signed BeyGram Windows OTA channel (currently dev only)")
+set(BEYGRAM_OTA_VERSION "" CACHE STRING "BeyGram version (four numeric components)")
+set(BEYGRAM_OTA_PUBLIC_KEY_FILE "" CACHE FILEPATH "Trusted RSA SPKI public PEM")
+set(beygram_ota_public_key "")
+
+if(NOT BEYGRAM_OTA_BUILD STREQUAL "0"
+    OR NOT BEYGRAM_OTA_CHANNEL STREQUAL ""
+    OR NOT BEYGRAM_OTA_VERSION STREQUAL ""
+    OR NOT BEYGRAM_OTA_PUBLIC_KEY_FILE STREQUAL "")
+    if(NOT WIN32 OR NOT DESKTOP_APP_DISABLE_AUTOUPDATE OR build_winstore)
+        message(FATAL_ERROR "BeyGram OTA requires Windows desktop and the Telegram updater disabled")
+    endif()
+    string(LENGTH "${BEYGRAM_OTA_BUILD}" beygram_ota_build_length)
+    if(NOT BEYGRAM_OTA_BUILD MATCHES "^[1-9][0-9]*$"
+        OR beygram_ota_build_length GREATER 10
+        OR NOT BEYGRAM_OTA_CHANNEL STREQUAL "dev"
+        OR NOT BEYGRAM_OTA_VERSION MATCHES "^[0-9]+[.][0-9]+[.][0-9]+[.][0-9]+$"
+        OR NOT EXISTS "${BEYGRAM_OTA_PUBLIC_KEY_FILE}")
+        message(FATAL_ERROR "BeyGram OTA requires a complete build/channel/version and an owner public key")
+    endif()
+    file(READ "${BEYGRAM_OTA_PUBLIC_KEY_FILE}" beygram_ota_public_key LIMIT 4097)
+    string(REPLACE "\r" "" beygram_ota_public_key "${beygram_ota_public_key}")
+    string(STRIP "${beygram_ota_public_key}" beygram_ota_public_key)
+    string(LENGTH "${beygram_ota_public_key}" beygram_ota_public_key_length)
+    if(beygram_ota_public_key_length GREATER 4096
+        OR NOT beygram_ota_public_key MATCHES "^-----BEGIN PUBLIC KEY-----\n[A-Za-z0-9+/=\n]+\n-----END PUBLIC KEY-----$")
+        message(FATAL_ERROR "BeyGram OTA public key must be a single SPKI PEM")
+    endif()
+endif()
+
+if(WIN32 AND NOT build_winstore)
+    configure_file(
+        "${src_loc}/core/beygram_ota_config.h.in"
+        "${CMAKE_CURRENT_BINARY_DIR}/beygram_ota_config.h"
+        @ONLY)
+    target_include_directories(Telegram PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+    target_sources(Telegram PRIVATE
+        "${src_loc}/core/beygram_ota_archive_win.cpp"
+        "${src_loc}/core/beygram_ota_contract.cpp"
+        "${src_loc}/core/beygram_ota_win.cpp")
+    target_compile_definitions(Telegram PRIVATE BEYGRAM_DESKTOP_OTA_AVAILABLE=1)
+endif()
+
+if(DESKTOP_APP_TEST_APPS OR TDESKTOP_BUILD_UPDATE_TESTS)
+    add_executable(test_beygram_ota_contract)
+    init_target(test_beygram_ota_contract "(tests)")
+    target_include_directories(test_beygram_ota_contract PRIVATE "${src_loc}")
+    target_sources(test_beygram_ota_contract PRIVATE
+        "${src_loc}/core/beygram_ota_contract.cpp"
+        "${src_loc}/tests/test_beygram_ota_contract.cpp")
+    target_link_libraries(test_beygram_ota_contract PRIVATE
+        desktop-app::external_qt desktop-app::external_openssl)
+    if(WIN32 AND DESKTOP_APP_WIN7_BASELINE)
+        target_link_libraries(test_beygram_ota_contract PRIVATE desktop-app::lib_base)
+    endif()
+    set_target_properties(test_beygram_ota_contract PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+endif()
+
+if(WIN32 AND (DESKTOP_APP_TEST_APPS OR TDESKTOP_BUILD_UPDATE_TESTS))
+    add_executable(test_beygram_ota_archive)
+    init_target(test_beygram_ota_archive "(tests)")
+    target_include_directories(test_beygram_ota_archive PRIVATE "${src_loc}")
+    target_sources(test_beygram_ota_archive PRIVATE
+        "${src_loc}/core/beygram_ota_archive_win.cpp"
+        "${src_loc}/tests/test_beygram_ota_archive_win.cpp")
+    target_link_libraries(test_beygram_ota_archive PRIVATE
+        desktop-app::external_qt desktop-app::external_minizip)
+    if(DESKTOP_APP_WIN7_BASELINE)
+        target_link_libraries(test_beygram_ota_archive PRIVATE desktop-app::lib_base)
+    endif()
+    set_target_properties(test_beygram_ota_archive PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+endif()

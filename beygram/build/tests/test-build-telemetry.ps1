@@ -102,6 +102,30 @@ try {
     Assert-BeygramTrue ($diagnostics.Count -eq 1 -and [string]$diagnostics[0] -ceq 'BEYGRAM_BUILD_ERROR_CODE C1060') `
         'Only one fixed allowlisted diagnostic may be emitted.'
 
+    # Real linker output shape, synthetic values. Show canonical symbol names
+    # only when explicitly requested, and never leak a path or context string.
+    $undecorated = ConvertTo-BeygramOtaTestLinkDetail -Line 'app.obj : error LNK2001: unresolved external symbol __imp_OtaFixtureImport [ignored.vcxproj]'
+    Assert-BeygramTrue ($undecorated -ceq 'BEYGRAM_OTA_TEST_LINK_SYMBOL LNK2001 __imp_OtaFixtureImport') `
+        'A canonical C import or LNK2001 failed to parse.'
+    $linkBatch = Join-Path $root 'link-error.cmd'
+    @('@echo off',
+        'echo C:\fake_sensitive_path\source.obj : error LNK2019: unresolved external symbol "opaque fake_sensitive_value" ^(?OtaFixtureSymbol@@YAXXZ^) referenced in function fake_sensitive_caller [C:\fake_sensitive_path\app.vcxproj] 1>&2',
+        'echo C:\fake_sensitive_path\app.exe : fatal error LNK1120: 1 unresolved externals',
+        'echo error LNK2019: unrelated fake_sensitive_value', 'exit /b 19') |
+        Set-Content -LiteralPath $linkBatch -Encoding ascii
+    $productionRecords = @(Invoke-BeygramRestrictedCommand -BatchPath $linkBatch 6>&1)
+    Assert-BeygramTrue (@($productionRecords | Where-Object { [string]$_ -clike 'BEYGRAM_OTA_TEST_LINK_*' }).Count -eq 0) `
+        'Production-style diagnostics reported a link symbol.'
+    $otaRecords = @(Invoke-BeygramRestrictedCommand -BatchPath $linkBatch -OtaTestLinkDetail 6>&1)
+    $otaDiagnostics = @($otaRecords | Where-Object { $_ -is [System.Management.Automation.InformationRecord] } | ForEach-Object { [string]$_ })
+    Assert-BeygramTrue ($otaRecords[-1].ExitCode -eq 19 -and $otaRecords[-1].OutputLines -eq 3) `
+        'The isolated linker failure lost the exit code or native output count.'
+    Assert-BeygramTrue ($otaDiagnostics -ccontains 'BEYGRAM_OTA_TEST_LINK_SYMBOL LNK2019 ?OtaFixtureSymbol@@YAXXZ' -and
+        $otaDiagnostics -ccontains 'BEYGRAM_OTA_TEST_LINK_COUNT 1' -and $otaDiagnostics.Count -eq 4) `
+        'Expected exactly the fixed error codes and the isolated linker evidence.'
+    Assert-BeygramTrue (($otaDiagnostics -join "`n") -cnotmatch 'fake_sensitive|[A-Za-z]:\\') `
+        'The isolated diagnostics leaked input text or a file path.'
+
     $path = Join-Path (Join-Path $root 'nested') 'phases.jsonl'
     Write-BeygramTelemetry -Path $path -Phase 'script:start'
     Write-BeygramTelemetry -Path $path -Phase 'source:ready'

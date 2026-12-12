@@ -23,6 +23,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/launcher.h"
 #include "core/local_url_handlers.h"
 #include "core/update_checker.h"
+#ifdef BEYGRAM_DESKTOP_OTA_AVAILABLE
+#include "core/beygram_ota_win.h"
+#include <QtWidgets/QMessageBox>
+#endif
 #include "core/deadlock_detector.h"
 #include "base/timer.h"
 #include "base/concurrent_timer.h"
@@ -309,6 +313,9 @@ void Sandbox::launchApplication() {
 		installNativeEventFilter(this);
 
 		_application->run();
+#ifdef BEYGRAM_DESKTOP_OTA_AVAILABLE
+		BeyGramOta::StartBackgroundCheck(this);
+#endif
 	});
 }
 
@@ -478,6 +485,21 @@ void Sandbox::socketError(QLocalSocket::LocalSocketError e) {
 	if (cQuit()) {
 		return Quit();
 	}
+
+#ifdef BEYGRAM_DESKTOP_OTA_AVAILABLE
+	const auto update = BeyGramOta::PrepareStagedLaunch();
+	if (update == BeyGramOta::Startup::Relaunch) {
+		return Quit();
+	} else if (update == BeyGramOta::Startup::RepairRequired) {
+		QMessageBox::warning(
+			nullptr,
+			QStringLiteral("BeyGram Desktop"),
+			QStringLiteral("A newer BeyGram version may already have used this profile. "
+				"Install the latest release for this channel to repair the update. "
+				"Your profile has not been removed."));
+		return Quit();
+	}
+#endif
 
 	singleInstanceChecked();
 }
