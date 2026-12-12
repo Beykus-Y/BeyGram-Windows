@@ -292,7 +292,7 @@ namespace BeygramCommitSpike
         [return: MarshalAs(UnmanagedType.Bool)]
         internal static extern bool GetTokenInformation(
             SafeTokenHandle tokenHandle, int tokenInformationClass,
-            byte[] tokenInformation, uint tokenInformationLength,
+            [Out] byte[] tokenInformation, uint tokenInformationLength,
             out uint returnLength);
     }
 
@@ -301,7 +301,13 @@ namespace BeygramCommitSpike
         private const uint TokenAdjustPrivileges = 0x0020;
         private const uint TokenQuery = 0x0008;
         private const uint SePrivilegeEnabled = 0x00000002;
-        private const int TokenPrivilegesClass = 1;
+        // TOKEN_INFORMATION_CLASS starts with TokenUser = 1 and TokenGroups = 2.
+        private const int TokenPrivilegesClass = 3;
+        private const int ErrorInsufficientBuffer = 122;
+        private const int ErrorNotAllAssigned = 1300;
+        private const uint TokenPrivilegeCountBytes = sizeof(uint);
+        private const uint TokenPrivilegeRecordBytes = 3 * sizeof(uint);
+        private const uint MaxTokenPrivilegeBufferBytes = 64 * 1024;
 
         public static void GetCommitCounters(
             out long commitTotalBytes, out long commitLimitBytes, out long pageSizeBytes)
@@ -427,14 +433,18 @@ namespace BeygramCommitSpike
                     throw new InvalidOperationException(
                         "SeCreatePagefilePrivilege could not be enabled (Win32 " + error + ").");
                 }
-                // AdjustTokenPrivileges can return TRUE with
-                // ERROR_NOT_ALL_ASSIGNED when the token does not hold the
-                // privilege. The verified token state below is authoritative;
-                // a privilege that is merely not held is never granted here.
+                // The API can return true even if the token lacks this privilege.
+                // This is a genuine denial; never attempt another route.
+                if (error == ErrorNotAllAssigned)
+                {
+                    throw new InvalidOperationException(
+                        "SeCreatePagefilePrivilege is not assigned to this token (Win32 " + error + "); " +
+                        "the spike does not grant privileges.");
+                }
                 if (!TokenHasEnabledPrivilege(token, luid))
                 {
                     throw new InvalidOperationException(
-                        "SeCreatePagefilePrivilege is not held by this token (Win32 " + error + "); " +
+                        "The current token does not report SeCreatePagefilePrivilege enabled; " +
                         "the spike does not grant privileges.");
                 }
             }
@@ -455,31 +465,48 @@ namespace BeygramCommitSpike
             return token;
         }
 
+        public static bool IsExpectedPrivilegeSizingResult(
+            bool succeeded, int error, uint requiredLength)
+        {
+            return !succeeded && error == ErrorInsufficientBuffer &&
+                requiredLength >= TokenPrivilegeCountBytes &&
+                requiredLength <= MaxTokenPrivilegeBufferBytes;
+        }
+
         private static bool TokenHasEnabledPrivilege(
             SafeTokenHandle token, NativeMethods.Luid wanted)
         {
-            uint returnLength;
-            if (!NativeMethods.GetTokenInformation(
-                    token, TokenPrivilegesClass, null, 0, out returnLength) ||
-                returnLength < 4)
+            uint requiredLength;
+            bool sized = NativeMethods.GetTokenInformation(
+                token, TokenPrivilegesClass, null, 0, out requiredLength);
+            int sizeError = Marshal.GetLastWin32Error();
+            if (!IsExpectedPrivilegeSizingResult(sized, sizeError, requiredLength))
             {
-                return false;
+                throw new InvalidOperationException(
+                    "Unexpected TokenPrivileges sizing result (Win32 " + sizeError + ").");
             }
-            byte[] buffer = new byte[returnLength];
+
+            byte[] buffer = new byte[requiredLength];
             uint written;
             if (!NativeMethods.GetTokenInformation(
-                    token, TokenPrivilegesClass, buffer, returnLength, out written))
+                    token, TokenPrivilegesClass, buffer, requiredLength, out written))
+            {
+                throw new Win32Exception(
+                    Marshal.GetLastWin32Error(), "GetTokenInformation(TokenPrivileges) failed");
+            }
+            if (written < TokenPrivilegeCountBytes || written > requiredLength)
             {
                 return false;
             }
+
             uint count = BitConverter.ToUInt32(buffer, 0);
+            if (count > (written - TokenPrivilegeCountBytes) / TokenPrivilegeRecordBytes)
+            {
+                return false;
+            }
             for (uint i = 0; i < count; i++)
             {
-                int offset = checked(4 + ((int)i * 12));
-                if (offset + 12 > buffer.Length)
-                {
-                    return false;
-                }
+                int offset = checked((int)(TokenPrivilegeCountBytes + i * TokenPrivilegeRecordBytes));
                 uint low = BitConverter.ToUInt32(buffer, offset);
                 uint high = BitConverter.ToUInt32(buffer, offset + 4);
                 uint attributes = BitConverter.ToUInt32(buffer, offset + 8);

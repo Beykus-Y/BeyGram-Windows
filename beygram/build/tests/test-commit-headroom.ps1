@@ -84,6 +84,16 @@ Assert-BeygramSpikeTrue (-not (Test-BeygramCommitLimitIncrease `
     -BeforeBytes $before -AfterBytes ($before + $requested) -RequestedBytes 0)) `
     'A zero request was accepted.'
 
+# Test the native wrapper's pure sizing decision; Add-Type compiles the helper
+# but these calls neither touch a real token nor create a pagefile.
+Initialize-BeygramSpikeNative
+Assert-BeygramSpikeTrue ([BeygramCommitSpike.Native]::IsExpectedPrivilegeSizingResult($false, 122, 16)) 'The expected insufficient-buffer response was rejected.'
+Assert-BeygramSpikeTrue ([BeygramCommitSpike.Native]::IsExpectedPrivilegeSizingResult($false, 122, 4)) 'The minimum token response size was rejected.'
+Assert-BeygramSpikeTrue (-not [BeygramCommitSpike.Native]::IsExpectedPrivilegeSizingResult($false, 5, 16)) 'Access denied was accepted as a sizing response.'
+Assert-BeygramSpikeTrue (-not [BeygramCommitSpike.Native]::IsExpectedPrivilegeSizingResult($true, 122, 16)) 'An unexpected sizing-call success was accepted.'
+Assert-BeygramSpikeTrue (-not [BeygramCommitSpike.Native]::IsExpectedPrivilegeSizingResult($false, 122, 3)) 'A payload smaller than the privilege count was accepted.'
+Assert-BeygramSpikeTrue (-not [BeygramCommitSpike.Native]::IsExpectedPrivilegeSizingResult($false, 122, 65537)) 'An oversized token payload was accepted.'
+
 # NTSTATUS names used in spike evidence.
 Assert-BeygramSpikeTrue ((ConvertTo-BeygramNtStatusName -StatusHex 'c0000061') -ceq 'STATUS_PRIVILEGE_NOT_HELD') 'Privilege NTSTATUS mapping changed.'
 Assert-BeygramSpikeTrue ((ConvertTo-BeygramNtStatusName -StatusHex '00000000') -ceq 'STATUS_SUCCESS') 'Success NTSTATUS mapping changed.'
