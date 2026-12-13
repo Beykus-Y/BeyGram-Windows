@@ -70,11 +70,11 @@ function Assert-FixtureWindow([string]$ProfilePath, [string]$ExpectedDirectory, 
     } finally { Stop-FixtureClient $client }
 }
 
-function Assert-ProfileRefused([string]$ProfilePath) {
-    $client = Start-FixtureClient $ProfilePath @('-adopt-beygram-profile')
+function Assert-ProfileRefused([string]$ProfilePath, [string[]]$Extra = @()) {
+    $client = Start-FixtureClient $ProfilePath $Extra
     try {
         if (-not $client.WaitForExit(10000) -or $client.ExitCode -ne 1) {
-            throw 'BeyGram did not refuse the ambiguous legacy profile.'
+            throw 'BeyGram did not refuse the conflicting profile.'
         }
     } finally { Stop-FixtureClient $client }
 }
@@ -100,11 +100,21 @@ try {
     # Existing brand-specific AppData is retained, no explicit workdir needed.
     $defaultSentinel = Join-Path $profile 'tdata\existing-beygram.txt'
     Write-FixtureFile $defaultSentinel 'existing BeyGram data'
+    $mixedDefault = Join-Path $profile 'Telegram.exe'
+    Write-FixtureFile $mixedDefault 'upstream executable sentinel'
+    Assert-ProfileRefused ''
+    if ((Test-Path -LiteralPath (Join-Path $profile $marker)) -or
+        (Test-Path -LiteralPath (Join-Path $profile 'log.txt')) -or
+        [IO.File]::ReadAllText($mixedDefault) -cne 'upstream executable sentinel' -or
+        [IO.File]::ReadAllText($defaultSentinel) -cne 'existing BeyGram data') {
+        throw 'A conflicting default folder was modified before ownership.'
+    }
+    Remove-Item -LiteralPath $mixedDefault
     Assert-FixtureWindow '' $profile
     if ([IO.File]::ReadAllText($defaultSentinel) -cne 'existing BeyGram data') {
         throw 'Existing BeyGram data did not survive the default startup.'
     }
-    Assert-ProfileRefused $coLocated
+    Assert-ProfileRefused $coLocated @('-adopt-beygram-profile')
     if (Test-Path -LiteralPath (Join-Path $coLocated $marker)) { throw 'Ambiguous directory was marked.' }
     foreach ($key in $upstream.Keys) {
         if ([IO.File]::ReadAllText((Join-Path $coLocated $key)) -cne $upstream[$key]) {
@@ -128,15 +138,31 @@ try {
     if (([Convert]::ToHexString([IO.File]::ReadAllBytes($oldTag))) -cne [Convert]::ToHexString($tag)) {
         throw 'Previously owned tag did not survive adoption.'
     }
+    $markedConflict = Join-Path $portable 'TelegramForcePortable\tdata\protected.txt'
+    Write-FixtureFile $markedConflict 'new upstream profile sentinel'
+    $markerBefore = (Get-FileHash -LiteralPath (Join-Path $portable $marker) -Algorithm SHA256).Hash
+    $logBefore = (Get-FileHash -LiteralPath (Join-Path $portable 'log.txt') -Algorithm SHA256).Hash
+    Assert-ProfileRefused $portable
+    if ((Get-FileHash -LiteralPath (Join-Path $portable $marker) -Algorithm SHA256).Hash -cne $markerBefore -or
+        (Get-FileHash -LiteralPath (Join-Path $portable 'log.txt') -Algorithm SHA256).Hash -cne $logBefore -or
+        [IO.File]::ReadAllText($markedConflict) -cne 'new upstream profile sentinel') {
+        throw 'A conflicting marked folder was modified.'
+    }
+    Remove-Item -LiteralPath (Join-Path $portable 'TelegramForcePortable') -Recurse -Force
+    Assert-FixtureWindow $portable $portable
 
     # The synthetic prior crash uses disposable data; the real recovery
     # window must be responsive even for an old tester profile.
     $crash = Join-Path $portable 'tdata\working'
     Write-FixtureFile (Join-Path $portable 'tdata\devversion') '1'
-    Write-FixtureFile (Join-Path $portable 'tdata\dumps\beygram-fixture.dmp') 'synthetic-only fixture'
+    $dump = Join-Path $portable 'tdata\dumps\beygram-fixture.dmp'
+    Write-FixtureFile $dump 'synthetic-only fixture'
     Write-FixtureFile $crash ("Username: fixture-user" + [Environment]::NewLine + "Minidump: beygram-fixture.dmp")
     Assert-FixtureWindow $portable $portable
-    if (-not (Test-Path -LiteralPath $crash -PathType Leaf)) { throw 'Synthetic local report disappeared before export.' }
+    if (-not (Test-Path -LiteralPath $crash -PathType Leaf) -or
+        [IO.File]::ReadAllText($dump) -cne 'synthetic-only fixture') {
+        throw 'Synthetic local crash report or dump did not survive showing the recovery window.'
+    }
     $profileLog = Join-Path $portable 'log.txt'
     if (-not (Select-String -LiteralPath $profileLog -SimpleMatch 'BeyGram local-only crash recovery opened.' -Quiet)) {
         throw 'The responsive window was not confirmed to be local crash recovery.'

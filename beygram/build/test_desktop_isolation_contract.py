@@ -28,6 +28,14 @@ class DesktopIsolationContractTest(unittest.TestCase):
             "#else // Q_OS_WIN\n\nbool MoveLegacyAlphaFolder", 1
         )[0]
         self.assertIn("QIODevice::NewOnly", windows)
+        opening = windows.split("bool OpenBeyGramProfile(", 1)[1]
+        conflict = opening.index("HasTelegramProfileConflict(root)")
+        self.assertLess(conflict, opening.index("return ownsProfile();"))
+        self.assertLess(conflict, opening.index("!standardProfile && root.exists()"))
+        fixture = read("beygram/build/verify-windows-profiles.ps1")
+        self.assertIn("Assert-ProfileRefused ''", fixture)
+        self.assertIn("Assert-ProfileRefused $portable", fixture)
+        self.assertIn("Assert-FixtureWindow '' $profile", fixture)
         self.assertIn("!adoptLegacy || !RecognizedLegacyBeyGramProfile(root)", windows)
         self.assertNotIn("QDir().rename", windows)
         startup = launcher.split("int Launcher::exec()", 1)[1].split("bool Launcher::validateCustom", 1)[0]

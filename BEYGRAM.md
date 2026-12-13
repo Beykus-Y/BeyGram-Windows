@@ -138,8 +138,9 @@ folders are refused. Old unmarked portable data stays where it is. If
 you know an isolated older directory belongs only to BeyGram and still
 has its original startup log and profile tag, back it up and run
 `BeyGram.exe -workdir "<old BeyGram folder>" -adopt-beygram-profile`.
-BeyGram checks that the log identifies BeyGram and the same folder and
-refuses co-located Telegram executables/portable folders. Continue to
+BeyGram checks that the log identifies BeyGram and the same folder.
+Evidence of a co-located Telegram executable or portable folder stops
+startup, even in a marked or default profile. Continue to
 use `-workdir` for that folder on later launches. Do not copy a Telegram
 Desktop profile into BeyGram's AppData folder. Windows uninstall keeps user data and
 removes only the files and shortcuts recorded by the installer.
@@ -226,7 +227,9 @@ An English Visual Studio language pack avoids the workaround.
 
 The main PR's read-only `Exact Windows DEV promotion evidence` job requires
 successful packaging and cold start from a trusted DEV push on the exact
-reviewed head, an identical proposed merge tree, and the matching prerelease
-for the verified ZIP. If the Windows run is still pending when this job runs,
-rerun only the evidence check after the trusted DEV build finishes. Draft
-review and this check do not publish or enable updates.
+reviewed head and an identical proposed merge tree. It compares the
+prerelease tag, ZIP size and SHA-256, and the actual published checksum file
+against a receipt from that exact Windows run and attempt, produced after
+smoke. The GitHub receipt artifact expires after 30 days. If the Windows run
+is still pending, rerun the evidence check after the trusted DEV build
+finishes. Draft reviews and the read-only check do not publish or enable OTA.

@@ -234,16 +234,19 @@ bool HasProfileRedirect(const QString &path) {
 	return false;
 }
 
-bool RecognizedLegacyBeyGramProfile(const QDir &root) {
-	// The operator must explicitly select an isolated old BeyGram profile.
-	// An upstream executable or portable directory makes provenance ambiguous.
+bool HasTelegramProfileConflict(const QDir &root) {
 	for (const auto &name : { u"Telegram.exe"_q, u"TelegramForcePortable"_q,
 			u"TelegramAlpha_data"_q, u"TelegramBeta_data"_q }) {
 		const auto conflicting = root.filePath(name);
 		if (QFileInfo::exists(conflicting) || HasProfileRedirect(conflicting)) {
-			return false;
+			return true;
 		}
 	}
+	return false;
+}
+
+bool RecognizedLegacyBeyGramProfile(const QDir &root) {
+	// The operator must explicitly select an isolated old BeyGram profile.
 	const auto tagPath = root.filePath(u"tdata/usertag"_q);
 	const auto tag = QFileInfo(tagPath);
 	const auto logPath = root.filePath(u"log.txt"_q);
@@ -291,6 +294,10 @@ bool OpenBeyGramProfile(
 		return false;
 	}
 	const auto root = QDir(path);
+	// Even a marked or standard directory can become shared later.
+	if (HasTelegramProfileConflict(root)) {
+		return false;
+	}
 	const auto tdata = root.filePath(u"tdata"_q);
 	const auto tdataInfo = QFileInfo(tdata);
 	if (HasProfileRedirect(tdata) || (tdataInfo.exists() && !tdataInfo.isDir())) {
