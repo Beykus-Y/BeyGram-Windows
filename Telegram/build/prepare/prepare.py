@@ -544,7 +544,7 @@ win:
     SET CHERE_INVOKING=enabled_from_arguments
     SET MSYS2_PATH_TYPE=inherit
 
-    powershell -Command "iwr -OutFile ./msys64.exe https://github.com/msys2/msys2-installer/releases/download/2026-09-27/msys2-base-x86_64-20260927.sfx.exe"
+    curl.exe --fail --location --retry 3 --silent --show-error --output msys64.exe https://github.com/msys2/msys2-installer/releases/download/2026-09-27/msys2-base-x86_64-20260927.sfx.exe
     msys64.exe
     del msys64.exe
 
@@ -570,13 +570,15 @@ win:
 stage('NuGet', """
 win:
     mkdir NuGet
-    powershell -Command "iwr -OutFile ./NuGet/nuget.exe https://dist.nuget.org/win-x86-commandline/latest/nuget.exe"
+    curl.exe --fail --location --retry 3 --silent --show-error --output NuGet/nuget.exe https://dist.nuget.org/win-x86-commandline/latest/nuget.exe
 """, 'ThirdParty')
 
 stage('jom', """
 win:
-    powershell -Command "iwr -OutFile ./jom.zip https://master.qt.io/official_releases/jom/jom_1_1_3.zip"
-    powershell -Command "Expand-Archive ./jom.zip"
+    curl.exe --fail --location --retry 3 --silent --show-error --output jom.zip https://master.qt.io/official_releases/jom/jom_1_1_3.zip
+    python -c "import hashlib, sys; sys.exit(0 if hashlib.sha256(open('jom.zip', 'rb').read()).hexdigest() == '128fdd846fe24f8594eed37d1d8929a0ea78df563537c0c1b1861a635013fff8' else 'Qt jom 1.1.3 archive SHA-256 mismatch')"
+    python -m zipfile -e jom.zip jom
+    if not exist jom\\jom.exe exit /b 1
     del jom.zip
 """, 'ThirdParty')
 
@@ -596,7 +598,7 @@ mac:
 rustToolchain = '1.96.1'
 stage('rust', """
 win:
-    powershell -Command "iwr -OutFile ./rustup-init.exe https://static.rust-lang.org/rustup/dist/x86_64-pc-windows-msvc/rustup-init.exe"
+    curl.exe --fail --location --retry 3 --silent --show-error --output rustup-init.exe https://static.rust-lang.org/rustup/dist/x86_64-pc-windows-msvc/rustup-init.exe
     SET "RUSTUP_HOME=%THIRDPARTY_DIR%\\rust\\rustup"
     SET "CARGO_HOME=%THIRDPARTY_DIR%\\rust\\cargo"
     rustup-init.exe -y --no-modify-path --profile minimal ^
@@ -767,7 +769,7 @@ stage('opus', """
     cd opus
     curl -fL -o opus.tar.gz https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz
 win:
-    powershell -Command "if ((Get-FileHash opus.tar.gz -Algorithm SHA256).Hash -ne '6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1') { exit 1 }"
+    python -c "import hashlib, sys; sys.exit(0 if hashlib.sha256(open('opus.tar.gz', 'rb').read()).hexdigest() == '6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1' else 'Opus archive SHA-256 mismatch')"
 mac:
     echo "6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1  opus.tar.gz" | shasum -a 256 -c -
 common:
@@ -1975,6 +1977,10 @@ release:
 # current directory first, so no git may run inside an unpinned checkout.
 tlottieRevision = '92df98dc209bc39b1e567ec74a8c86a0af5239de'
 walletEngineRevision = 'e59e0d89d7ee90c388bf36e3334c5b276f396697'
+# serde 1.0.229 was withdrawn after this wallet-engine revision was pinned.
+# Retain its exact source and update only the dependency and lockfile entries.
+walletEngineSerdePatch = (pathlib.Path(scriptPath) / 'wallet-engine-serde.diff').as_posix()
+walletEngineSerdePatchHash = computeFileHash(walletEngineSerdePatch)
 stage('tlottie', """
 version: 4
     git init tlottie
@@ -1985,7 +1991,7 @@ version: 4
 """)
 
 stage('wallet-engine', """
-version: 4
+version: 4.""" + walletEngineSerdePatchHash + """
 depends:patches/wallet-engine.patch
 win:
     SET "GIT_LFS_SKIP_SMUDGE=1"
@@ -1998,6 +2004,7 @@ win_mac:
     git fetch --depth=1 origin """ + walletEngineRevision + """
     git checkout FETCH_HEAD
     git apply ../patches/wallet-engine.patch
+    git apply """ + '"' + walletEngineSerdePatch + '"' + """
 """)
 
 tinyasrRevision = 'e034289132667fa8e87dd8d474a4dc59d447b2dc'
@@ -2055,7 +2062,7 @@ stage('tmarkdown', """
 # flushes a cache whose generated source the CI prune had already deleted.
 # The wallet-engine patch rewrites those sources, so it is a dependency here.
 stage('tdesktop_rust', """
-version: 3.""" + tlottieRevision + '.' + walletEngineRevision + '.' + tinyasrRevision + '.' + tinylidRevision + '.' + tmathRevision + '.' + tmarkdownRevision + """
+version: 3.""" + walletEngineSerdePatchHash + '.' + tlottieRevision + '.' + walletEngineRevision + '.' + tinyasrRevision + '.' + tinylidRevision + '.' + tmathRevision + '.' + tmarkdownRevision + """
 depends:patches/wallet-engine.patch
 win:
     SET "RUSTUP_HOME=%THIRDPARTY_DIR%\\rust\\rustup"

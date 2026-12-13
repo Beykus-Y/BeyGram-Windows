@@ -19,8 +19,8 @@ endif()
 project(Telegram
     LANGUAGES C CXX
     VERSION ${desktop_app_version_cmake}
-    DESCRIPTION "Official Telegram Desktop messenger"
-    HOMEPAGE_URL "https://desktop.telegram.org"
+    DESCRIPTION "BeyGram Desktop, an unofficial Telegram Desktop based client"
+    HOMEPAGE_URL "https://github.com/Beykus-Y/BeyGram-Windows"
 )
 
 if (APPLE)
@@ -55,6 +55,7 @@ include(cmake/validate_d3d_compiler.cmake)
 include(cmake/target_prepare_qrc.cmake)
 
 include(cmake/options.cmake)
+include(beygram/build/windows-compile-options.cmake)
 
 include(cmake/external/qt/package.cmake)
 

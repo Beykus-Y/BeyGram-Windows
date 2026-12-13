@@ -5881,41 +5881,40 @@ void ComposeControls::updateAttachBotsMenu() {
 
 void ComposeControls::paintBackground(QPainter &p, QRect full, QRect clip) {
 	const auto background = _st.bg->c;
-	const auto fillBackground = [&](const QBrush &brush) {
-		if (_backgroundRect) {
-			auto hq = PainterHighQualityEnabler(p);
-			p.setBrush(brush);
-			p.setPen(Qt::NoPen);
-			const auto r = _st.radius;
-			if (_commentsShown && !_commentsShown->isHidden()) {
-				p.drawRoundedRect(_commentsShown->geometry(), r, r);
-				full.setLeft(full.left()
-					+ _commentsShown->width()
-					+ _st.commentsSkip);
-			}
-			if (_starsReaction) {
-				full.setWidth(full.width()
-					- _starsReaction->width()
-					- _st.starsSkip);
-			}
-			p.drawRoundedRect(full, _st.radius, _st.radius);
-		} else {
-			p.fillRect(clip, brush);
-		}
+	const auto brush = [&] {
+		return _brandChrome
+			? QBrush(Ui::BeyGram::ChromeGradient(full, false, background))
+			: QBrush(background);
 	};
+	if (_backgroundRect) {
+		const auto hq = PainterHighQualityEnabler(p);
+		p.setPen(Qt::NoPen);
+		const auto r = _st.radius;
+		if (_commentsShown && !_commentsShown->isHidden()) {
+			// This is a separate button, not part of the chat input surface.
+			p.setBrush(background);
+			p.drawRoundedRect(_commentsShown->geometry(), r, r);
+			full.setLeft(full.left()
+				+ _commentsShown->width()
+				+ _st.commentsSkip);
+		}
+		if (_starsReaction) {
+			full.setWidth(full.width()
+				- _starsReaction->width()
+				- _st.starsSkip);
+		}
+		p.setBrush(brush());
+		p.drawRoundedRect(full, r, r);
+	} else {
+		p.fillRect(clip, brush());
+	}
 	if (_brandChrome) {
-		fillBackground(QBrush(Ui::BeyGram::ChromeGradient(
-			full,
-			false,
-			background)));
 		Ui::BeyGram::PaintChromeAccent(
 			p,
 			full,
 			false,
 			background,
-			_st.radius);
-	} else {
-		fillBackground(QBrush(background));
+			_backgroundRect ? _st.radius : 0);
 	}
 }
 

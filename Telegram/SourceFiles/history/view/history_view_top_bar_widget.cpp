@@ -543,12 +543,23 @@ void TopBarWidget::paintEvent(QPaintEvent *e) {
 		: -st::topBarHeight;
 	const auto slidingTop = std::max(selectedButtonsTop, searchFieldTop);
 
-	const auto background = st::topBarBg->c;
 	const auto area = QRect(0, 0, width(), st::topBarHeight);
-	p.fillRect(
-		area,
-		QBrush(Ui::BeyGram::ChromeGradient(area, true, background)));
-	Ui::BeyGram::PaintChromeAccent(p, area, true, background);
+	using Section = Dialogs::EntryState::Section;
+	const auto section = _activeChat.section;
+	const auto brandChrome = _activeChat.key && (
+		section == Section::History
+		|| section == Section::Replies
+		|| section == Section::SavedSublist
+		|| section == Section::Scheduled);
+	if (brandChrome) {
+		const auto background = st::topBarBg->c;
+		p.fillRect(
+			area,
+			QBrush(Ui::BeyGram::ChromeGradient(area, true, background)));
+		Ui::BeyGram::PaintChromeAccent(p, area, true, background);
+	} else {
+		p.fillRect(area, st::topBarBg);
+	}
 	if (slidingTop < 0) {
 		p.translate(0, slidingTop + st::topBarHeight);
 		paintTopBar(p);

@@ -7,8 +7,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/chat/beygram_chat_chrome.h"
 
-#include "ui/painter.h"
-
 #include "styles/style_chat.h"
 
 #include <QtGui/QPainter>
@@ -105,10 +103,11 @@ void PaintChromeAccent(
 		st::beygramChromeAccentWidth,
 		st::beygramChromeAccentHeight,
 		st::beygramChromeAccentInset);
-	if (geometry.width <= 0 || geometry.height <= 0) {
+	if (geometry.width <= 0 || geometry.height <= 0 || !background.alpha()) {
 		return;
 	}
-	const auto accent = ChromeAccent(background);
+	auto accent = ChromeAccent(background);
+	accent.setAlpha(background.alpha());
 	const auto layers = st::beygramChromeAccentAuraLayers;
 	const auto step = st::beygramChromeAccentAuraStep;
 	const auto opacity = IsDark(background)
@@ -119,10 +118,10 @@ void PaintChromeAccent(
 	p.save();
 	{
 		p.setClipPath(surface, Qt::IntersectClip);
-		const auto hq = PainterHighQualityEnabler(p);
+		p.setRenderHint(QPainter::Antialiasing);
 
 		auto aura = accent;
-		aura.setAlphaF(opacity / std::max(layers, 1));
+		aura.setAlphaF(opacity * background.alphaF() / std::max(layers, 1));
 		p.setPen(Qt::NoPen);
 		for (auto i = layers; i > 0; --i) {
 			const auto grow = step * i;

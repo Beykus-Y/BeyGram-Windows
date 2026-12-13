@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "intro/intro_start.h"
+#include "core/version.h"
 
 #include "intro/intro_phone.h"
 #include "intro/intro_qr.h"
@@ -24,7 +25,7 @@ StartWidget::StartWidget(
 	not_null<Data*> data)
 : Step(parent, account, data, true) {
 	setMouseTracking(true);
-	setTitleText(rpl::single(u"Telegram Desktop"_q));
+	setTitleText(rpl::single(QString(AppName.utf16())));
 	setDescriptionText(tr::lng_intro_about());
 	show();
 }

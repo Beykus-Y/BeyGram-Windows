@@ -75,3 +75,19 @@ was not polled.
    pixel ratio and the exact commit under test.
 8. The C++ geometry assertions in `beygram_chat_chrome.cpp` run as part of the
    Debug build; rerun the Python check after any token or helper change.
+
+## Scoped painter regression
+
+Run `python3 tools/beygram/check_chat_chrome.py` for the default token/contrast
+and call-site checks. Run `python3 tools/beygram/run_chat_chrome_painter_test.py`
+with a C++20 compiler, pkg-config and Qt 6 Gui for real offscreen pixels at
+1x, 1.5x and 2x. The fixture derives its test token declarations from
+`chat.style`. It compiles the real painter and verifies both orientations,
+default palette colors, clipping, transparent and narrow surfaces, gradient
+direction and preservation of the caller's paint state.
+
+Jade is opt-in in the conversation, replies/saved sublists and scheduled
+messages. The welcome-message editor, stories and settings composers and
+non-conversation headers keep their existing paint. The separate comment
+button keeps its original fill. Transparent surfaces do not get an opaque
+accent. This focused test does not compile or launch the desktop app.

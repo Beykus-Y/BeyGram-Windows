@@ -74,6 +74,36 @@ def geometry(area_width, area_height, at_bottom, accent_width, accent_height, in
     return x, y, width, height
 
 
+def check_paint_integration():
+    view = ROOT / "Telegram/SourceFiles/history/view"
+    descriptor = (view / "controls/history_view_compose_controls.h").read_text(encoding="utf-8")
+    top_bar = (view / "history_view_top_bar_widget.cpp").read_text(encoding="utf-8")
+    code = (view / "controls/history_view_compose_controls.cpp").read_text(encoding="utf-8")
+    if "bool brandChrome = false;" not in descriptor:
+        fail("composers that don't opt in must retain the original style")
+    for filename in ("history_view_chat_section.cpp", "history_view_scheduled_section.cpp"):
+        source = (view / filename).read_text(encoding="utf-8")
+        if source.count(".brandChrome = true,") != 1:
+            fail(f"exactly one chat composer opt-in expected in {filename}")
+    for filename in (
+        "Telegram/SourceFiles/history/view/history_view_welcome_messages_section.cpp",
+        "Telegram/SourceFiles/media/stories/media_stories_reply.cpp",
+        "Telegram/SourceFiles/settings/business/settings_shortcut_messages.cpp",
+    ):
+        if ".brandChrome" in (ROOT / filename).read_text(encoding="utf-8"):
+            fail(f"auxiliary composer was accidentally opted in: {filename}")
+    paint = top_bar.split("void TopBarWidget::paintEvent", 1)[1].split(
+        "void TopBarWidget::paintTopBar", 1
+    )[0]
+    sections = re.findall(r"section == Section::(\w+)", paint)
+    if sections != ["History", "Replies", "SavedSublist", "Scheduled"]:
+        fail(f"unexpected branded top bar sections: {sections}")
+    if "p.fillRect(area, st::topBarBg);" not in paint:
+        fail("non-chat header must retain its original background")
+    if "_backgroundRect ? _st.radius : 0" not in code:
+        fail("composer accent must respect the actual rounded/flat surface")
+
+
 def main():
     accent_width, accent_width_px = style_value("beygramChromeAccentWidth")
     accent_height, accent_height_px = style_value("beygramChromeAccentHeight")
@@ -186,6 +216,7 @@ def main():
         if tiny[3] != 0:
             fail(f"tiny surface should not paint an accent at {scale}x")
 
+    check_paint_integration()
     print("BeyGram chat chrome static check")
     print(f"accent light: #{light[0]:02X}{light[1]:02X}{light[2]:02X} "
           f"on wash #{light_surface[0]:02X}{light_surface[1]:02X}{light_surface[2]:02X} "

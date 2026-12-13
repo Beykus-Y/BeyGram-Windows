@@ -179,6 +179,7 @@ ScheduledWidget::ScheduledWidget(
 			listShowPremiumToast(emoji);
 		},
 		.mode = ComposeControls::Mode::Scheduled,
+		.brandChrome = true,
 		.sendMenuDetails = crl::guard(this, [=] {
 			return sendMenuDetails();
 		}),

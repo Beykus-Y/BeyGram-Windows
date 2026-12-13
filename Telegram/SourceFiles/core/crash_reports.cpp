@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "platform/platform_specific.h"
 #include "base/platform/base_platform_info.h"
 #include "core/launcher.h"
+#include "core/beygram.h"
 
 #include <iterator>
 #include <signal.h>
@@ -425,6 +426,8 @@ void FinishCatching() {
 
 StartResult Start() {
 #ifndef TDESKTOP_DISABLE_CRASH_REPORTS
+	SetAnnotation("BeyGram version", QString(BeyGram::kVersion.utf16()));
+	SetAnnotation("Telegram Desktop base", QString(BeyGram::kBaseVersion.utf16()));
 	ReportPath = cWorkingDir() + u"tdata/working"_q;
 
 #ifdef Q_OS_WIN
@@ -444,7 +447,7 @@ StartResult Start() {
 		fclose(f);
 
 		LOG(("Opened '%1' for reading, the previous "
-			"Telegram Desktop launch was not finished properly :( "
+			"BeyGram Desktop launch was not finished properly :( "
 			"Crash log size: %2").arg(ReportPath).arg(lastdump.size()));
 
 		return lastdump;

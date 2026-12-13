@@ -501,10 +501,8 @@ void Application::run() {
 }
 
 void Application::autoRegisterUrlScheme() {
-	if (!OptionSkipUrlSchemeRegister.value()
-		&& Test::AllowAutomaticUrlRegistration()) {
-		InvokeQueued(this, [] { RegisterUrlScheme(); });
-	}
+	// BeyGram Desktop never takes over tg:// from the official Telegram
+	// Desktop on its own; registration stays an explicit user action.
 }
 
 void Application::showAccount(not_null<Main::Account*> account) {
@@ -2247,8 +2245,8 @@ void Application::RegisterUrlScheme() {
 		.executable = Platform::ExecutablePathForShortcuts(),
 		.arguments = arguments,
 		.protocol = u"tg"_q,
-		.protocolName = u"Telegram Link"_q,
-		.shortAppName = u"tdesktop"_q,
+		.protocolName = u"BeyGram Link"_q,
+		.shortAppName = QString(BeyGram::kUrlSchemeShortName.utf16()),
 		.longAppName = QCoreApplication::applicationName(),
 		.displayAppName = AppName.utf16(),
 		.displayAppDescription = AppName.utf16(),
@@ -2259,7 +2257,7 @@ void Application::RegisterUrlScheme() {
 		.arguments = arguments,
 		.protocol = u"tonsite"_q,
 		.protocolName = u"TonSite Link"_q,
-		.shortAppName = u"tdesktop"_q,
+		.shortAppName = QString(BeyGram::kUrlSchemeShortName.utf16()),
 		.longAppName = QCoreApplication::applicationName(),
 		.displayAppName = AppName.utf16(),
 		.displayAppDescription = AppName.utf16(),
@@ -2270,7 +2268,7 @@ void Application::RegisterUrlScheme() {
 		.arguments = arguments,
 		.protocol = u"ton"_q,
 		.protocolName = u"Ton Link"_q,
-		.shortAppName = u"tdesktop"_q,
+		.shortAppName = QString(BeyGram::kUrlSchemeShortName.utf16()),
 		.longAppName = QCoreApplication::applicationName(),
 		.displayAppName = AppName.utf16(),
 		.displayAppDescription = AppName.utf16(),
