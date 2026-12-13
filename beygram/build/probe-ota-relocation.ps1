@@ -39,7 +39,8 @@ function Invoke-PinnedBuild {
         [Parameter(Mandatory = $true)][ValidateSet('configure', 'generators', 'selected_app_object', 'receiver_link')][string]$Stage,
         [Parameter(Mandatory = $true)][string[]]$Commands
     )
-    Write-Output "BEYGRAM_OTA_APP_PILOT_STAGE $Stage"
+    # Stage diagnostics must not become part of the selected object return value.
+    Write-Host "BEYGRAM_OTA_APP_PILOT_STAGE $Stage"
     $env:VSLANG = '1033'
     @('@echo off',
         ('call "{0}" -vcvars_ver=14.44 10.0.26100.0 || exit /b 1' -f $vcvars),
@@ -55,7 +56,15 @@ function Build-SelectedTelegramObject([string]$Configure) {
     # Install only the generated header prerequisites used by the real
     # Telegram forced include. Do not build the Telegram target or an exe.
     Invoke-PinnedBuild -Stage configure -Commands @($Configure)
-    Invoke-PinnedBuild -Stage generators -Commands @(('"{0}" --build "{1}" --config Release --target td_scheme_scheme lib_ui_palette lib_ui_styles td_ui_styles td_lang_lang --parallel 1' -f $cmake, $out))
+    # The forced stdafx.h includes lib_ui/ui/emoji_config.h, which uses this
+    # byproduct of lib_ui_emoji (the exact C1083 reported by the prior pilot).
+    Invoke-PinnedBuild -Stage generators -Commands @(('"{0}" --build "{1}" --config Release --target td_scheme_scheme lib_ui_palette lib_ui_styles td_ui_styles td_lang_lang lib_ui_emoji --parallel 1' -f $cmake, $out))
+    $emojiHeader = Join-Path $out 'Telegram\lib_ui\gen\emoji.h'
+    if (-not (Test-Path -LiteralPath $emojiHeader -PathType Leaf) -or
+            (Get-Item -LiteralPath $emojiHeader).Length -le 0) {
+        throw 'The lib_ui_emoji target did not produce the expected nonempty emoji.h header.'
+    }
+    Write-Host 'BEYGRAM_OTA_APP_EMOJI_HEADER_GENERATED'
     $projectPath = Join-Path $out 'Telegram\Telegram.vcxproj'
     [xml]$project = Get-Content -LiteralPath $projectPath -Raw
     $sourceMatches = @($project.SelectNodes("//*[local-name()='ClCompile'][@Include]") | Where-Object {
@@ -98,6 +107,9 @@ function Build-SelectedTelegramObject([string]$Configure) {
     } else { 'not_explicit' }
     $readLogs = @(Get-ChildItem -LiteralPath $appIntermediate -Recurse -Filter 'CL.read.*.tlog' -File)
     $readTrace = @($readLogs | ForEach-Object { Get-Content -LiteralPath $_.FullName })
+    if ($readTrace -notcontains $emojiHeader) {
+        throw 'The selected app compile did not prove a read of the generated lib_ui emoji header.'
+    }
     if ($readTrace -match '(?i)[\\/]beygram_ota_config[.]h$') {
         throw 'The selected key-free app source unexpectedly consumed the trust-pin header.'
     }
@@ -108,6 +120,7 @@ function Build-SelectedTelegramObject([string]$Configure) {
         generated_scheme_read = [bool]($readTrace -match '(?i)[\\/]scheme[.]h$');
         generated_palette_read = [bool]($readTrace -match '(?i)[\\/]palette[.]h$');
         generated_basic_style_read = [bool]($readTrace -match '(?i)[\\/]style_basic[.]h$');
+        generated_emoji_read = $true;
         tracking_available = ($readLogs.Count -gt 0);
         compiler_debug_format = $debugFormat; compiler_pdb_count = $pdbs.Count;
         compiler_pdb_bytes = $pdbBytes; object_absolute_pdb_string_detected = $absolutePdbString
