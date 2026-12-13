@@ -86,7 +86,7 @@ jobs:
       - name: Parse PowerShell build and smoke scripts
         shell: pwsh
         run: |
-          foreach ($script in @('beygram/build/build-windows.ps1', 'beygram/build/smoke-test.ps1', 'beygram/build/ensure-widget-rust.ps1', 'beygram/build/reuse-first-dev-handoff.ps1', 'beygram/build/telemetry.ps1', 'beygram/build/tests/test-build-telemetry.ps1', 'beygram/build/probe-commit-headroom.ps1', 'beygram/build/tests/test-commit-headroom.ps1', 'beygram/build/build-credential-policy.ps1', 'beygram/build/tests/test-build-credential-policy.ps1', 'beygram/build/verify-windows-profiles.ps1')) {
+          foreach ($script in @('beygram/build/build-windows.ps1', 'beygram/build/smoke-test.ps1', 'beygram/build/ensure-widget-rust.ps1', 'beygram/build/reuse-first-dev-handoff.ps1', 'beygram/build/telemetry.ps1', 'beygram/build/tests/test-build-telemetry.ps1', 'beygram/build/probe-commit-headroom.ps1', 'beygram/build/tests/test-commit-headroom.ps1', 'beygram/build/build-credential-policy.ps1', 'beygram/build/tests/test-build-credential-policy.ps1', 'beygram/build/verify-windows-profiles.ps1', 'beygram/build/tests/test-handoff-selection.ps1')) {
             $errors = $null
             $tokens = $null
             [void][Management.Automation.Language.Parser]::ParseFile((Resolve-Path $script).Path, [ref]$tokens, [ref]$errors)
@@ -97,6 +97,11 @@ jobs:
         shell: pwsh
         timeout-minutes: 2
         run: ./beygram/build/tests/test-build-credential-policy.ps1
+
+      - name: Verify the exact shallow handoff fallback and malformed-HEAD refusal
+        shell: pwsh
+        timeout-minutes: 2
+        run: ./beygram/build/tests/test-handoff-selection.ps1
 
       - name: Unit-test commit-headroom activation decision logic
         shell: pwsh
