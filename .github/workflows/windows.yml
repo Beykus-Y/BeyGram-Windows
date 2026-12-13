@@ -112,6 +112,33 @@ jobs:
         timeout-minutes: 2
         run: .\beygram\build\tests\test-build-credential-policy.ps1
 
+      - name: Dry-run the widget runner headroom guard before preparing dependencies
+        shell: pwsh
+        timeout-minutes: 2
+        env:
+          BEYGRAM_PAGEFILE_REPOSITORY: ${{ github.repository }}
+          BEYGRAM_PAGEFILE_EVENT_NAME: ${{ github.event_name }}
+          BEYGRAM_PAGEFILE_REF_NAME: ${{ github.ref_name }}
+          BEYGRAM_PAGEFILE_BASE_REF: ${{ github.base_ref }}
+          BEYGRAM_PAGEFILE_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          BEYGRAM_PAGEFILE_RUNNER_OS: ${{ runner.os }}
+          BEYGRAM_PAGEFILE_RUNNER_ARCH: ${{ runner.arch }}
+          BEYGRAM_PAGEFILE_RUNNER_ENV: ${{ runner.environment }}
+        run: |
+          $output = Join-Path $env:RUNNER_TEMP 'beygram-widget-headroom-admission.json'
+          $pwsh = (Get-Process -Id $PID).Path
+          if (-not $pwsh) { $pwsh = 'pwsh' }
+          & $pwsh -NoProfile -NonInteractive -File .\beygram\build\probe-commit-headroom.ps1 -SizeGiB 32 -OutputPath $output -DryRun
+          if ($LASTEXITCODE -ne 0) { throw 'Headroom admission failed before dependency preparation; see bounded guard evidence.' }
+          $evidence = Get-Content -Raw -LiteralPath $output | ConvertFrom-Json
+          if ($evidence.schema -ne 2 -or $evidence.result -cne 'dry-run' -or
+              $evidence.dry_run -isnot [bool] -or -not $evidence.dry_run -or $evidence.error_code -or
+              [long]$evidence.requested_bytes -ne 32GB -or [long]$evidence.reserve_bytes -ne 10GB -or
+              $evidence.drive_root -cnotmatch '^[A-Z]:$' -or $null -ne $evidence.ntstatus_hex) {
+            throw 'Headroom admission evidence is invalid.'
+          }
+          Write-Host 'BEYGRAM_WIDGET_HEADROOM_ADMISSION_PASSED'
+
       - name: Identify the reusable first DEV handoff
         id: previous
         shell: pwsh

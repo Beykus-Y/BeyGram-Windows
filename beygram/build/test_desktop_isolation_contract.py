@@ -63,3 +63,20 @@ class DesktopIsolationContractTest(unittest.TestCase):
         self.assertIn("-PrepareOnly", cold)
         self.assertIn("-WidgetHelperOnly", check)
         self.assertNotIn("Select dependency preparation only if its inputs changed", check)
+
+    def test_widget_headroom_admission_is_early_and_cannot_replace_activation(self):
+        workflow = read(".github/workflows/windows.yml")
+        check = workflow.split("  prepare-check:", 1)[1].split("\n  prepare:", 1)[0]
+        admission_name = "Dry-run the widget runner headroom guard before preparing dependencies"
+        admission = check.split(admission_name, 1)[1].split(
+            "      - name: Identify the reusable first DEV handoff", 1
+        )[0]
+        self.assertIn("timeout-minutes: 2", admission)
+        self.assertIn("-SizeGiB 32 -OutputPath $output -DryRun", admission)
+        self.assertNotIn("-IAcceptActivePagefileOnDisposableRunner", admission)
+        self.assertIn("$evidence.result -cne 'dry-run'", admission)
+        self.assertLess(check.index(admission_name), check.index("Run the same full preparation"))
+        widget = check.split("Compile the Windows widget helper using verified inputs", 1)[1]
+        self.assertIn("-SizeGiB 32 -OutputPath $output -IAcceptActivePagefileOnDisposableRunner", widget)
+        self.assertNotIn("-DryRun", widget)
+        self.assertLess(widget.index("$evidence.result -cne 'activated'"), widget.index("-WidgetHelperOnly"))
