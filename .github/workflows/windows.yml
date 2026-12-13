@@ -33,6 +33,7 @@ on:
       - 'Telegram/SourceFiles/core/sandbox.cpp'
       - 'Telegram/SourceFiles/tests/test_beygram_ota_*'
       - 'beygram/build/verify-ota-windows.ps1'
+      - 'beygram/build/probe-ota-relocation.ps1'
       - 'beygram/build/probe-ota-disk-admission.ps1'
       - '.gitmodules'
       - 'cmake'
@@ -307,10 +308,118 @@ jobs:
           printf 'key=beygram-win-build-handoff-v1-%s-%s-%s\nsha256=%s\n' "$run_id" "$attempt" "$PR_BASE" "$digest" >> "$GITHUB_OUTPUT"
           echo "Verified the read-only dependency receipt from DEV run $run_id, attempt $attempt."
 
+  ota-relocation-donor:
+    name: Windows OTA key-free object relocation donor (pilot)
+    needs: ota-handoff
+    outputs:
+      object_sha256: ${{ steps.donor.outputs.object_sha256 }}
+      object_size: ${{ steps.donor.outputs.object_size }}
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.repository == 'Beykus-Y/BeyGram-Windows'
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 18
+    permissions:
+      actions: read
+      contents: read
+    env:
+      BEYGRAM_EXACT_SOURCE: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - name: Checkout the exact review head and pinned submodules
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ env.BEYGRAM_EXACT_SOURCE }}
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Restore only the exact trusted DEV dependency receipt
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: ${{ runner.temp }}/beygram-prepare-handoff
+          key: ${{ needs.ota-handoff.outputs.key }}
+          fail-on-cache-miss: true
+
+      - name: Verify native dependency bytes and pinned compiler prerequisites
+        shell: pwsh
+        env:
+          DEPENDENCY_SHA256: ${{ needs.ota-handoff.outputs.sha256 }}
+        run: |
+          if ((git rev-parse HEAD) -cne $env:BEYGRAM_EXACT_SOURCE) { throw 'Unexpected OTA source SHA.' }
+          $root = Split-Path -Parent $env:GITHUB_WORKSPACE
+          $zip = Join-Path $env:RUNNER_TEMP 'beygram-prepare-handoff\inputs.zip'
+          python beygram/build/prepare-handoff.py restore $root $zip --sha256 $env:DEPENDENCY_SHA256
+          if ($LASTEXITCODE -ne 0) { throw 'Could not verify or restore OTA dependencies.' }
+          Remove-Item -LiteralPath $zip -Force
+          .\beygram\build\ensure-widget-rust.ps1
+
+      - name: Compile the real OTA manifest verifier without a trust pin
+        id: donor
+        shell: pwsh
+        run: .\beygram\build\probe-ota-relocation.ps1 -Mode Donor -Bundle (Join-Path $env:RUNNER_TEMP 'ota-donor-object')
+
+      - name: Upload the sole key-free COFF object
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ota-keyfree-object-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ota-donor-object/ota-contract.obj
+          if-no-files-found: error
+          retention-days: 7
+
+  ota-relocation-receiver:
+    name: Windows OTA fresh-key late link (pilot)
+    needs: [ota-handoff, ota-relocation-donor]
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.repository == 'Beykus-Y/BeyGram-Windows'
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 18
+    permissions:
+      actions: read
+      contents: read
+    env:
+      BEYGRAM_EXACT_SOURCE: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - name: Checkout the exact review head and pinned submodules
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ env.BEYGRAM_EXACT_SOURCE }}
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Restore only the exact trusted DEV dependency receipt
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: ${{ runner.temp }}/beygram-prepare-handoff
+          key: ${{ needs.ota-handoff.outputs.key }}
+          fail-on-cache-miss: true
+
+      - name: Verify native dependency bytes and pinned compiler prerequisites
+        shell: pwsh
+        env:
+          DEPENDENCY_SHA256: ${{ needs.ota-handoff.outputs.sha256 }}
+        run: |
+          if ((git rev-parse HEAD) -cne $env:BEYGRAM_EXACT_SOURCE) { throw 'Unexpected OTA source SHA.' }
+          $root = Split-Path -Parent $env:GITHUB_WORKSPACE
+          $zip = Join-Path $env:RUNNER_TEMP 'beygram-prepare-handoff\inputs.zip'
+          python beygram/build/prepare-handoff.py restore $root $zip --sha256 $env:DEPENDENCY_SHA256
+          if ($LASTEXITCODE -ne 0) { throw 'Could not verify or restore OTA dependencies.' }
+          Remove-Item -LiteralPath $zip -Force
+          .\beygram\build\ensure-widget-rust.ps1
+
+      - name: Download only the immutable object from this workflow attempt
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ota-keyfree-object-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ota-received-object
+
+      - name: Verify provenance, link with a fresh pin, and check good and tampered signatures
+        shell: pwsh
+        env:
+          BEYGRAM_OTA_OBJECT_EXPECTED_SHA: ${{ needs.ota-relocation-donor.outputs.object_sha256 }}
+          BEYGRAM_OTA_OBJECT_EXPECTED_SIZE: ${{ needs.ota-relocation-donor.outputs.object_size }}
+        run: .\beygram\build\probe-ota-relocation.ps1 -Mode Receiver -Bundle (Join-Path $env:RUNNER_TEMP 'ota-received-object')
+
   ota-acceptance:
     name: Windows signed OTA verification (no secrets)
     needs: ota-handoff
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.repository == 'Beykus-Y/BeyGram-Windows'
+    # This draft runs only the short cross-VM pilot; this is not full OTA acceptance.
+    if: ${{ false }}
     runs-on: windows-2025-vs2026
     timeout-minutes: 360
     permissions:

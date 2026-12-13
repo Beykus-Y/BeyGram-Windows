@@ -91,3 +91,32 @@ if(WIN32 AND TDESKTOP_BUILD_UPDATE_TESTS AND NOT build_winstore)
     endforeach()
     target_link_libraries(beygram_ota_dns_link_fixed PRIVATE ${beygram_ota_dns_import_library})
 endif()
+
+# Isolated Windows source-to-object portability pilot, not an app build.
+option(BEYGRAM_OTA_RELOCATION_PROBE "Build the no-credentials Windows OTA object pilot" OFF)
+set(BEYGRAM_OTA_RELOCATION_OBJECT "" CACHE FILEPATH "Exact key-free object from another CI runner")
+if(WIN32 AND TDESKTOP_BUILD_UPDATE_TESTS AND BEYGRAM_OTA_RELOCATION_PROBE AND NOT build_winstore)
+    add_library(beygram_ota_relocation_donor OBJECT EXCLUDE_FROM_ALL
+        "${src_loc}/core/beygram_ota_contract.cpp")
+    init_target(beygram_ota_relocation_donor "(tests)")
+    target_include_directories(beygram_ota_relocation_donor PRIVATE "${src_loc}")
+    target_link_libraries(beygram_ota_relocation_donor PRIVATE desktop-app::external_qt desktop-app::external_openssl)
+
+    if(BEYGRAM_OTA_RELOCATION_OBJECT)
+        if(NOT IS_ABSOLUTE "${BEYGRAM_OTA_RELOCATION_OBJECT}" OR
+            NOT EXISTS "${BEYGRAM_OTA_RELOCATION_OBJECT}")
+            message(FATAL_ERROR "The hosted relocation pilot requires a verified donor object")
+        endif()
+        set_source_files_properties("${BEYGRAM_OTA_RELOCATION_OBJECT}" PROPERTIES EXTERNAL_OBJECT TRUE)
+        add_executable(beygram_ota_relocation_link EXCLUDE_FROM_ALL
+            "${src_loc}/tests/test_beygram_ota_relocation_win.cpp"
+            "${BEYGRAM_OTA_RELOCATION_OBJECT}")
+        init_target(beygram_ota_relocation_link "(tests)")
+        target_include_directories(beygram_ota_relocation_link PRIVATE "${src_loc}" "${CMAKE_CURRENT_BINARY_DIR}")
+        target_link_libraries(beygram_ota_relocation_link PRIVATE desktop-app::external_qt desktop-app::external_openssl)
+        if(DESKTOP_APP_WIN7_BASELINE)
+            target_link_libraries(beygram_ota_relocation_link PRIVATE desktop-app::lib_base)
+        endif()
+        set_target_properties(beygram_ota_relocation_link PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+    endif()
+endif()
