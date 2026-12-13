@@ -2,7 +2,7 @@
 # API credential, release/deployment, signing pin, or component upload.
 [CmdletBinding()]
 param(
-    [ValidateSet('Runner', 'IsolatedUser')]
+    [ValidateSet('Runner', 'BuildBootstrap', 'BuildCandidate', 'AcceptFixtures', 'CleanupFixtures', 'IsolatedUser')]
     [string]$Mode = 'Runner',
     [string]$Fixture,
     [string]$ExpectedLocalAppData,
@@ -152,38 +152,112 @@ if ($env:GITHUB_ACTIONS -cne 'true' -or $env:GITHUB_EVENT_NAME -cne 'pull_reques
     throw 'Refusing to set up a smoke-test user outside the disposable Windows PR job.'
 }
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-$openssl = (Get-Command openssl.exe -ErrorAction Stop).Source
-$nonce = [guid]::NewGuid().ToString('N').Substring(0, 10)
+$build = Join-Path $repo 'beygram\build\build-windows.ps1'
+$archive = Join-Path $repo 'dist\BeyGram-win64-portable.zip'
+if ($Mode -eq 'Runner') {
+    if (-not ($ComponentOnly -or $DnsLinkProbe)) { throw 'Use the staged OTA acceptance steps for a full build.' }
+    $openssl = (Get-Command openssl.exe -ErrorAction Stop).Source
+    $keys = Join-Path $env:RUNNER_TEMP ('beygram-ota-probe-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $keys | Out-Null
+    try {
+        $secret = Join-Path $keys 'ephemeral-private.pem'
+        $public = Join-Path $keys 'ephemeral-public.pem'
+        & $openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out $secret
+        if ($LASTEXITCODE -ne 0) { throw 'Generating the ephemeral CI key failed.' }
+        & $openssl pkey -in $secret -pubout -out $public
+        if ($LASTEXITCODE -ne 0) { throw 'Exporting the ephemeral CI pin failed.' }
+        $env:BEYGRAM_OTA_PUBLIC_KEY_FILE = $public
+        $env:BEYGRAM_OTA_CHANNEL = 'dev'
+        $env:BEYGRAM_OTA_BUILD = '42'
+        & $build -Configuration Release -SkipDependencies -PortableOnly -OtaVerification -OtaTestsOnly
+        if ($DnsLinkProbe) { Test-QtDnsLink -Repo $repo }
+        Write-Output 'PASS: Windows OTA contract, archive, and widget helper; the Telegram client was not built.'
+    } finally {
+        Remove-Item -LiteralPath $keys -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    return
+}
+
+# These stages share one disposable runner, not an uploaded key, app, or
+# cache. Only fixed SHA/size receipts are exposed through Actions.
+if ($ComponentOnly -or $DnsLinkProbe -or $env:GITHUB_JOB -cne 'ota-acceptance' -or
+        $env:GITHUB_RUN_ID -cnotmatch '^[1-9][0-9]{0,20}$' -or
+        $env:GITHUB_RUN_ATTEMPT -cnotmatch '^[1-9][0-9]{0,5}$' -or
+        $env:BEYGRAM_EXACT_SOURCE -cnotmatch '^[0-9a-f]{40}$') {
+    throw 'This phase is restricted to the exact disposable OTA acceptance job.'
+}
+$source = $env:BEYGRAM_EXACT_SOURCE
+if ($Mode -ne 'CleanupFixtures' -and ((& git -C $repo rev-parse HEAD) -cne $source -or $LASTEXITCODE -ne 0)) {
+    throw 'The OTA workspace does not match the recorded source.'
+}
+$attempt = "$env:GITHUB_RUN_ID/$env:GITHUB_RUN_ATTEMPT/$source"
+$nonce = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($attempt))).Substring(0, 10).ToLowerInvariant()
 $accountName = "BgOta$nonce"
 $fixtureRoot = Join-Path $env:ProgramData "BeyGram-OtaVerification-$nonce"
 $keys = Join-Path $env:RUNNER_TEMP "beygram-ota-key-$nonce"
-New-Item -ItemType Directory -Path $fixtureRoot, $keys | Out-Null
+$public = Join-Path $keys 'ephemeral-public.pem'
+$secret = Join-Path $keys 'ephemeral-private.pem'
 $ruleName = "BeyGram OTA acceptance $nonce"
-$accountCreated = $false
-$child = $null
-try {
-    $secret = Join-Path $keys 'ephemeral-private.pem'
-    $public = Join-Path $keys 'ephemeral-public.pem'
+$old = Join-Path $fixtureRoot 'old'
+$oldExe = Join-Path $old 'BeyGram.exe'
+$bootstrapHash = Join-Path $fixtureRoot 'bootstrap.sha256'
+$receipts = Join-Path $env:RUNNER_TEMP "beygram-ota-receipts-$nonce"
+if ($Mode -eq 'CleanupFixtures') {
+    Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue |
+        Remove-NetFirewallRule -ErrorAction SilentlyContinue
+    if (Get-LocalUser -Name $accountName -ErrorAction SilentlyContinue) {
+        Remove-LocalUser -Name $accountName -ErrorAction SilentlyContinue
+    }
+    foreach ($path in @($keys, $fixtureRoot, $receipts)) {
+        if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force }
+    }
+    return
+}
+
+function Save-BeyGramOtaReceipt([int]$Number, [string]$Hash) {
+    $proof = [ordered]@{
+        schema = 1; build = $Number; source_sha = $source; archive_sha256 = $Hash;
+        archive_size = (Get-Item -LiteralPath $archive).Length
+    }
+    $json = $proof | ConvertTo-Json -Compress
+    Set-Content -LiteralPath (Join-Path $receipts "build-$Number.json") -Value $json -Encoding ascii
+    Write-Output "BEYGRAM_OTA_VERIFY_BUILD $json"
+    "receipts=$receipts" >> $env:GITHUB_OUTPUT
+}
+function Confirm-BeyGramOtaBootstrap {
+    $expected = (Get-Content -LiteralPath $bootstrapHash -Raw).Trim()
+    if ($expected -cnotmatch '^[A-F0-9]{64}$' -or (Get-FileHash -LiteralPath $oldExe -Algorithm SHA256).Hash -cne $expected) {
+        throw 'Bootstrap executable does not match the exact build-42 checkpoint.'
+    }
+}
+
+if ($Mode -in 'BuildBootstrap','BuildCandidate') {
+    $openssl = (Get-Command openssl.exe -ErrorAction Stop).Source
+    $env:BEYGRAM_OTA_PUBLIC_KEY_FILE = $public
+    $env:BEYGRAM_OTA_CHANNEL = 'dev'
+}
+if ($Mode -eq 'BuildBootstrap') {
+    # Never bootstrap from a previous attempt or race with unrelated work.
+    New-Item -ItemType Directory -Path $fixtureRoot, $keys, $receipts | Out-Null
     & $openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out $secret
     if ($LASTEXITCODE -ne 0) { throw 'Generating the ephemeral CI key failed.' }
     & $openssl pkey -in $secret -pubout -out $public
     if ($LASTEXITCODE -ne 0) { throw 'Exporting the ephemeral CI pin failed.' }
-
-    $env:BEYGRAM_OTA_PUBLIC_KEY_FILE = $public
-    $env:BEYGRAM_OTA_CHANNEL = 'dev'
     $env:BEYGRAM_OTA_BUILD = '42'
-    $build = Join-Path $repo 'beygram\build\build-windows.ps1'
-    if ($ComponentOnly -or $DnsLinkProbe) {
-        & $build -Configuration Release -SkipDependencies -PortableOnly -OtaVerification -OtaTestsOnly
-        if ($DnsLinkProbe) { Test-QtDnsLink -Repo $repo }
-        Write-Output 'PASS: Windows OTA contract, archive, and widget helper; the Telegram client was not built.'
-        return
-    }
     & $build -Configuration Release -SkipDependencies -PortableOnly -OtaVerification
-    $archive = Join-Path $repo 'dist\BeyGram-win64-portable.zip'
-    $old = Join-Path $fixtureRoot 'old'
+    & python (Join-Path $repo 'beygram\build\desktop-release.py') $archive $source 42
+    if ($LASTEXITCODE -ne 0) { throw 'Build-42 package failed independent validation.' }
+    $packageHash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
     Expand-Archive -LiteralPath $archive -DestinationPath $old
-
+    Set-Content -LiteralPath $bootstrapHash -Value (Get-FileHash -LiteralPath $oldExe -Algorithm SHA256).Hash -Encoding ascii
+    Save-BeyGramOtaReceipt -Number 42 -Hash $packageHash
+    return
+}
+Confirm-BeyGramOtaBootstrap
+if ($Mode -eq 'BuildCandidate') {
+    if (-not (Test-Path -LiteralPath $secret -PathType Leaf) -or -not (Test-Path -LiteralPath $public -PathType Leaf)) {
+        throw 'The original runner-only ephemeral signing key is not available.'
+    }
     $env:BEYGRAM_OTA_BUILD = '43'
     & $build -Configuration Release -SkipDependencies -PortableOnly -OtaVerification
     $manifest = Join-Path $fixtureRoot 'manifest.json'
@@ -207,7 +281,13 @@ tampered = bytes([sig[0] ^ 1]) + sig[1:]
 (d / "tampered.bgo").write_bytes(header + manifest + tampered + archive)
 '@ | python - $archive $manifest $signature $fixtureRoot
     if ($LASTEXITCODE -ne 0) { throw 'Preparing the offline OTA fixtures failed.' }
-
+    Save-BeyGramOtaReceipt -Number 43 -Hash (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
+    Remove-Item -LiteralPath $secret -Force
+    return
+}
+$accountCreated = $false
+$child = $null
+try {
     $password = ConvertTo-SecureString (([guid]::NewGuid().ToString('N')) + '@Bg7') -AsPlainText -Force
     New-LocalUser -Name $accountName -Password $password -Description 'Disposable BeyGram OTA CI' | Out-Null
     $accountCreated = $true
@@ -241,10 +321,10 @@ tampered = bytes([sig[0] ^ 1]) + sig[1:]
         Get-Content -LiteralPath $stderr | Write-Output
         throw "The isolated Windows smoke test failed (exit $($child.ExitCode))."
     }
+    Write-Output 'BEYGRAM_OTA_OFFLINE_A_TO_B_PASSED'
 } finally {
     if ($child -and -not $child.HasExited) { $child.Kill(); $child.WaitForExit() }
     Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue |
         Remove-NetFirewallRule -ErrorAction SilentlyContinue
     if ($accountCreated) { Remove-LocalUser -Name $accountName -ErrorAction SilentlyContinue }
-    Remove-Item -LiteralPath $keys, $fixtureRoot -Recurse -Force -ErrorAction SilentlyContinue
 }

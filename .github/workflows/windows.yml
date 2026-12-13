@@ -417,10 +417,47 @@ jobs:
           $evidence = Get-Content -Raw -LiteralPath $output | ConvertFrom-Json
           if ($evidence.result -cne 'activated' -or [long]$evidence.size_gib -ne 32 -or [long]$evidence.startup_headroom_bytes -lt 48318382080 -or $evidence.error_code) { throw 'Commit-headroom activation evidence invalid.' }
 
-      - name: Verify real signed Windows A-to-B with an isolated account and ephemeral key
+      - name: Build and verify Windows bootstrap A (42) with a disposable trust pin
+        id: ota_bootstrap
         if: steps.first_zip.outputs.ready == 'true'
         shell: pwsh
-        run: .\beygram\build\verify-ota-windows.ps1
+        run: .\beygram\build\verify-ota-windows.ps1 -Mode BuildBootstrap
+
+      - name: Retain the verified build-A receipt (no executable or key)
+        if: steps.ota_bootstrap.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ota-windows-bootstrap-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.ota_bootstrap.outputs.receipts }}/build-42.json
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Incrementally build and sign the Windows candidate B (43)
+        id: ota_candidate
+        if: steps.ota_bootstrap.outcome == 'success'
+        shell: pwsh
+        run: .\beygram\build\verify-ota-windows.ps1 -Mode BuildCandidate
+
+      - name: Retain the verified build-B receipt (no executable or key)
+        if: steps.ota_candidate.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ota-windows-candidate-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.ota_candidate.outputs.receipts }}/build-43.json
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Verify actual signed A-to-B with an isolated offline Windows account
+        if: steps.ota_candidate.outcome == 'success'
+        shell: pwsh
+        timeout-minutes: 8
+        run: .\beygram\build\verify-ota-windows.ps1 -Mode AcceptFixtures
+
+      - name: Delete disposable Windows OTA fixtures and test keys
+        if: always() && steps.first_zip.outputs.ready == 'true'
+        shell: pwsh
+        timeout-minutes: 2
+        run: .\beygram\build\verify-ota-windows.ps1 -Mode CleanupFixtures
 
   prepare:
     if: github.event_name == 'push' && github.ref == 'refs/heads/DEV' && github.repository == 'Beykus-Y/BeyGram-Windows'
