@@ -110,6 +110,13 @@ try {
     $import = ConvertTo-BeygramOtaTestLinkDetail -Line 'app.obj : error LNK2019: unresolved external symbol __imp_DnsQuery_W referenced in function "opaque" (?query@QDnsLookupRunnable@@AEAAXPEAVQDnsLookupReply@@@Z) [ignored.vcxproj]'
     Assert-BeygramTrue ($import -ceq 'BEYGRAM_OTA_TEST_LINK_SYMBOL LNK2019 __imp_DnsQuery_W') `
         'The referring C++ function must not replace the unresolved DNS import.'
+    $missingInclude = ConvertTo-BeygramOtaTestCompileDetail -Line "source.cpp(1): fatal error C1083: Cannot open include file: 'D:\sensitive\generated\scheme.h': No such file or directory [other-sensitive.vcxproj]"
+    Assert-BeygramTrue ($missingInclude -ceq 'BEYGRAM_OTA_TEST_COMPILE_DETAIL C1083 INCLUDE scheme.h') 'The test-only C1083 record leaked a path or missed the leaf.'
+    $unsafeLeaf = ConvertTo-BeygramOtaTestCompileDetail -Line "source.cpp(1): fatal error C1083: Cannot open compiler generated file: 'C:\sensitive\not a safe name.obj': No space left"
+    Assert-BeygramTrue ($unsafeLeaf -ceq 'BEYGRAM_OTA_TEST_COMPILE_DETAIL C1083 OUTPUT UNAVAILABLE') 'The test-only C1083 record accepted an unsafe name.'
+    $unrelated = ConvertTo-BeygramOtaTestCompileDetail -Line "source.cpp(1): fatal error C1060: anything private"
+    Assert-BeygramTrue ($null -eq $unrelated) 'Test-only C1083 reporting forwarded an unrelated diagnostic.'
+
     $linkBatch = Join-Path $root 'link-error.cmd'
     @('@echo off',
         'echo C:\fake_sensitive_path\source.obj : error LNK2019: unresolved external symbol "opaque fake_sensitive_value" ^(?OtaFixtureSymbol@@YAXXZ^) referenced in function fake_sensitive_caller [C:\fake_sensitive_path\app.vcxproj] 1>&2',

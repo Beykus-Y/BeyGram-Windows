@@ -34,22 +34,28 @@ $batch = Join-Path $tmp 'pilot.cmd'
 $shaPattern = '^[A-F0-9]{64}$'
 $objectLimit = 8MB
 
-function Invoke-PinnedBuild([string[]]$Commands) {
+function Invoke-PinnedBuild {
+    param(
+        [Parameter(Mandatory = $true)][ValidateSet('configure', 'generators', 'selected_app_object', 'receiver_link')][string]$Stage,
+        [Parameter(Mandatory = $true)][string[]]$Commands
+    )
+    Write-Output "BEYGRAM_OTA_APP_PILOT_STAGE $Stage"
+    $env:VSLANG = '1033'
     @('@echo off',
         ('call "{0}" -vcvars_ver=14.44 10.0.26100.0 || exit /b 1' -f $vcvars),
         'if not "%VCToolsVersion:~0,5%"=="14.44" exit /b 1',
         'if not "%WindowsSDKVersion:~0,12%"=="10.0.26100.0" exit /b 1') +
         $Commands + @('exit /b %errorlevel%') |
         Set-Content -LiteralPath $batch -Encoding ascii
-    $result = Invoke-BeygramRestrictedCommand -BatchPath $batch -OtaTestLinkDetail
-    if ($result.ExitCode -ne 0) { throw 'Pinned OTA relocation compile/link failed.' }
+    $result = Invoke-BeygramRestrictedCommand -BatchPath $batch -OtaTestLinkDetail -OtaTestCompileDetail
+    if ($result.ExitCode -ne 0) { throw "Pinned OTA relocation stage failed: $Stage." }
 }
 
 function Build-SelectedTelegramObject([string]$Configure) {
     # Install only the generated header prerequisites used by the real
     # Telegram forced include. Do not build the Telegram target or an exe.
-    Invoke-PinnedBuild @($Configure,
-        ('"{0}" --build "{1}" --config Release --target td_scheme_scheme lib_ui_palette lib_ui_styles td_ui_styles td_lang_lang --parallel 1' -f $cmake, $out))
+    Invoke-PinnedBuild -Stage configure -Commands @($Configure)
+    Invoke-PinnedBuild -Stage generators -Commands @(('"{0}" --build "{1}" --config Release --target td_scheme_scheme lib_ui_palette lib_ui_styles td_ui_styles td_lang_lang --parallel 1' -f $cmake, $out))
     $projectPath = Join-Path $out 'Telegram\Telegram.vcxproj'
     [xml]$project = Get-Content -LiteralPath $projectPath -Raw
     $sourceMatches = @($project.SelectNodes("//*[local-name()='ClCompile'][@Include]") | Where-Object {
@@ -75,7 +81,7 @@ function Build-SelectedTelegramObject([string]$Configure) {
     if ($before -ne 0) { throw 'The Telegram selected-source pilot requires a clean app intermediate tree.' }
     # Microsoft's single-file VC target: exact project item identity and
     # BuildProjectReferences=false; prove only one app object appeared.
-    Invoke-PinnedBuild @(('MSBuild.exe "{0}" /m:1 /nologo /t:ClCompile /p:Configuration=Release /p:Platform=x64 /p:BuildProjectReferences=false /p:SelectedFiles="{1}"' -f $projectPath, $sourceItem))
+    Invoke-PinnedBuild -Stage selected_app_object -Commands @(('MSBuild.exe "{0}" /m:1 /nologo /t:ClCompile /p:Configuration=Release /p:Platform=x64 /p:BuildProjectReferences=false /p:SelectedFiles="{1}"' -f $projectPath, $sourceItem))
     $objects = @(Get-ChildItem -LiteralPath $appIntermediate -Filter '*.obj' -Recurse -File)
     if ($objects.Count -ne 1 -or $objects[0].Name -cne 'beygram_ota_contract.obj' -or
             $objects[0].Length -le 0 -or $objects[0].Length -gt $objectLimit) {
@@ -142,7 +148,8 @@ try {
     & $openssl pkey -in $secret -pubout -out $public
     if ($LASTEXITCODE -ne 0) { throw 'Ephemeral receiver pin generation failed.' }
     $configure += (' -D BEYGRAM_OTA_BUILD=42 -D BEYGRAM_OTA_CHANNEL=dev -D BEYGRAM_OTA_VERSION=0.0.1.0 -D "BEYGRAM_OTA_PUBLIC_KEY_FILE={0}" -D "BEYGRAM_OTA_RELOCATION_OBJECT={1}" || exit /b 1' -f $public, $object)
-    Invoke-PinnedBuild @($configure, ('"{0}" --build "{1}" --config Release --target beygram_ota_relocation_link --parallel 1' -f $cmake, $out))
+    Invoke-PinnedBuild -Stage configure -Commands @($configure)
+    Invoke-PinnedBuild -Stage receiver_link -Commands @(('"{0}" --build "{1}" --config Release --target beygram_ota_relocation_link --parallel 1' -f $cmake, $out))
 
     $payload = Join-Path $tmp 'payload'
     $manifest = Join-Path $tmp 'manifest.json'

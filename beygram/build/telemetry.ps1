@@ -234,19 +234,50 @@ function ConvertTo-BeygramOtaTestLinkDetail {
     }
 }
 
+function ConvertTo-BeygramOtaTestCompileDetail {
+    param([string]$Line)
+    if ($Line -cnotmatch '\berror C1083\s*:') { return }
+    $kind = 'UNCLASSIFIED'
+    $leaf = 'UNAVAILABLE'
+    if ($Line -cmatch '\berror C1083\s*:\s*Cannot open (include file|source file|compiler generated file|program database file|object file|type library file)\s*:\s*[\x27"]([^\x00-\x1f\x27"]{1,512})[\x27"]') {
+        $kind = switch -CaseSensitive ($Matches[1]) {
+            'include file' { 'INCLUDE' }
+            'source file' { 'SOURCE' }
+            'compiler generated file' { 'OUTPUT' }
+            'program database file' { 'PDB' }
+            'object file' { 'OBJECT' }
+            'type library file' { 'TYPE_LIBRARY' }
+        }
+        $name = ($Matches[2] -split '[\\/]')[-1]
+        if ($name -cmatch '^[A-Za-z0-9_][A-Za-z0-9_.-]{0,60}\.(?:h|hh|hpp|hxx|inc|inl|ipp|tcc|tlb|c|cc|cpp|cxx|obj|pdb|pch|ifc|lib)$' -and
+                -not $name.Contains('..')) {
+            $leaf = $name
+        }
+    }
+    return "BEYGRAM_OTA_TEST_COMPILE_DETAIL C1083 $kind $leaf"
+}
+
 function Invoke-BeygramRestrictedCommand {
     param(
         [Parameter(Mandatory = $true)][string]$BatchPath,
-        [switch]$OtaTestLinkDetail
+        [switch]$OtaTestLinkDetail,
+        [switch]$OtaTestCompileDetail
     )
 
     # Do not publish native text, even after replacing known secret literals.
     # A finite set of compiler/runner diagnostics is useful without echoing
     # paths, response-file contents, command lines or compiler messages.
     $PSNativeCommandUseErrorActionPreference = $false
-    $state = @{ OutputLines = 0; Seen = @{}; TestLinkSymbols = @{}; TestLinkCount = $false }
+    $state = @{ OutputLines = 0; Seen = @{}; TestLinkSymbols = @{}; TestLinkCount = $false; TestCompileDetails = @{} }
     & cmd.exe /d /c $BatchPath 2>&1 | ForEach-Object {
         $state.OutputLines++
+        if ($OtaTestCompileDetail -and $state.TestCompileDetails.Count -lt 3) {
+            $compileDetail = ConvertTo-BeygramOtaTestCompileDetail -Line ([string]$_)
+            if ($compileDetail -and -not $state.TestCompileDetails.ContainsKey($compileDetail)) {
+                $state.TestCompileDetails[$compileDetail] = $true
+                Write-Host $compileDetail
+            }
+        }
         if ($OtaTestLinkDetail -and ($state.TestLinkSymbols.Count -lt 4 -or -not $state.TestLinkCount)) {
             $detail = ConvertTo-BeygramOtaTestLinkDetail -Line ([string]$_)
             if ($detail -clike 'BEYGRAM_OTA_TEST_LINK_SYMBOL *' -and $state.TestLinkSymbols.Count -lt 4 -and
