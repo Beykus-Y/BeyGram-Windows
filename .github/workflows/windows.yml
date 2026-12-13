@@ -33,6 +33,7 @@ on:
       - 'Telegram/SourceFiles/core/sandbox.cpp'
       - 'Telegram/SourceFiles/tests/test_beygram_ota_*'
       - 'beygram/build/verify-ota-windows.ps1'
+      - 'beygram/build/probe-ota-disk-admission.ps1'
       - '.gitmodules'
       - 'cmake'
 
@@ -325,6 +326,20 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
+      - name: Count active pagefiles and verify disk admission before restoring Windows inputs
+        shell: pwsh
+        timeout-minutes: 2
+        env:
+          BEYGRAM_PAGEFILE_REPOSITORY: ${{ github.repository }}
+          BEYGRAM_PAGEFILE_EVENT_NAME: ${{ github.event_name }}
+          BEYGRAM_PAGEFILE_REF_NAME: ${{ github.ref_name }}
+          BEYGRAM_PAGEFILE_BASE_REF: ${{ github.base_ref }}
+          BEYGRAM_PAGEFILE_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          BEYGRAM_PAGEFILE_RUNNER_OS: ${{ runner.os }}
+          BEYGRAM_PAGEFILE_RUNNER_ARCH: ${{ runner.arch }}
+          BEYGRAM_PAGEFILE_RUNNER_ENV: ${{ runner.environment }}
+        run: .\beygram\build\probe-ota-disk-admission.ps1
+
       - name: Restore the exact verified DEV dependency handoff (read only)
         id: ota_deps
         uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
@@ -413,7 +428,11 @@ jobs:
           $pwsh = (Get-Process -Id $PID).Path
           if (-not $pwsh) { $pwsh = 'pwsh' }
           & $pwsh -NoProfile -NonInteractive -File .\beygram\build\probe-commit-headroom.ps1 -SizeGiB 32 -OutputPath $output -IAcceptActivePagefileOnDisposableRunner
-          if ($LASTEXITCODE -ne 0) { throw 'Commit-headroom activation failed; see bounded numeric evidence.' }
+          if ($LASTEXITCODE -ne 0) {
+            try { .\beygram\build\probe-ota-disk-admission.ps1 -EvidenceOnly }
+            catch { Write-Host 'BEYGRAM_OTA_DISK_ADMISSION_UNAVAILABLE' }
+            throw 'Commit-headroom activation failed; see bounded numeric evidence.'
+          }
           $evidence = Get-Content -Raw -LiteralPath $output | ConvertFrom-Json
           if ($evidence.result -cne 'activated' -or [long]$evidence.size_gib -ne 32 -or [long]$evidence.startup_headroom_bytes -lt 48318382080 -or $evidence.error_code) { throw 'Commit-headroom activation evidence invalid.' }
 
