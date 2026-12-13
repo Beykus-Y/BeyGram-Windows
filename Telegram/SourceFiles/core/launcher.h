@@ -36,7 +36,9 @@ public:
 	uint64 installationTag() const;
 	QByteArray instanceHash() const;
 
+#ifndef Q_OS_WIN
 	bool checkPortableVersionFolder();
+#endif // !Q_OS_WIN
 	bool validateCustomWorkingDir();
 	void workingFolderReady();
 	void writeDebugModeSetting();
@@ -90,6 +92,9 @@ private:
 
 	QString _initialWorkingDir;
 	QString _customWorkingDir;
+#ifdef Q_OS_WIN
+	bool _adoptLegacyProfile = false;
+#endif // Q_OS_WIN
 
 };
 

@@ -49,19 +49,13 @@ if (-not (Test-Path -LiteralPath $telemetryScript -PathType Leaf)) {
 }
 . $telemetryScript
 
-if ($UseTestCredentials -and $env:GITHUB_ACTIONS -eq 'true') {
-    throw 'Test credentials cannot be used in a distributable CI build.'
-}
-if ($UseTestCredentials) {
-    $ApiId = '17349'
-    $ApiHash = '344583e45741c457fe1862106095a5eb'
-}
 if ($WidgetHelperOnly -and (-not $SkipDependencies -or $PrepareOnly -or $PortableOnly)) {
     throw 'WidgetHelperOnly is a non-distributable test and requires SkipDependencies.'
 }
-if (-not $PrepareOnly -and -not $WidgetHelperOnly -and ($ApiId -cnotmatch '^[1-9]\d{0,9}$' -or $ApiHash -cnotmatch '^[0-9a-fA-F]{32}$')) {
-    throw 'Telegram API credentials are missing. Pass -ApiId/-ApiHash, set BEYGRAM_API_ID/BEYGRAM_API_HASH, or use -UseTestCredentials for a local test build.'
-}
+. (Join-Path $PSScriptRoot 'build-credential-policy.ps1')
+Assert-BeyGramBuildCredentials -ApiId $ApiId -ApiHash $ApiHash `
+    -UseTestCredentials:$UseTestCredentials -SkipPackage:$SkipPackage `
+    -Hosted:($env:GITHUB_ACTIONS -ieq 'true') -NoApplication:($PrepareOnly -or $WidgetHelperOnly)
 
 Write-BeygramTelemetry -Path $telemetryPath -Phase 'script:start'
 
@@ -270,15 +264,16 @@ try {
     $hostedCompile = $env:GITHUB_ACTIONS -ceq 'true'
     $jobs = if ($hostedCompile) { 1 } else { 3 }
     $compileLimit = if ($hostedCompile) { '-DBEYGRAM_LIMIT_MSVC_PROCESSES=ON' } else { '-DBEYGRAM_LIMIT_MSVC_PROCESSES=OFF' }
-    $configure = 'cd /d "{0}\Telegram" && call configure.bat x64 -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON -D TDESKTOP_API_TEST=OFF -D "TDESKTOP_API_ID=%BEYGRAM_API_ID%" -D "TDESKTOP_API_HASH=%BEYGRAM_API_HASH%" {1} {2}'
+    $apiTest = if ($UseTestCredentials) { 'ON' } else { 'OFF' }
+    $configure = 'cd /d "{0}\Telegram" && call configure.bat x64 -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON -D TDESKTOP_API_TEST={3} -D "TDESKTOP_API_ID=%BEYGRAM_API_ID%" -D "TDESKTOP_API_HASH=%BEYGRAM_API_HASH%" {1} {2}'
     # No MSBuild text log is produced in the credentialed job. Only the fixed
     # numeric telemetry file below is exported from this build.
     $compileCommand = '"{0}" --build "{1}" --config {2} --target Telegram --parallel {3}' -f $cmake, $out, $Configuration, $jobs
     Invoke-BeygramStage 'configure' {
         if ($hostedCompile) {
-            Invoke-RestrictedHostedStage 'Configure Windows x64' ($configure -f $repo, $ota, $compileLimit)
+            Invoke-RestrictedHostedStage 'Configure Windows x64' ($configure -f $repo, $ota, $compileLimit, $apiTest)
         } else {
-            Invoke-InVsEnvironment 'Configure Windows x64' ($configure -f $repo, $ota, $compileLimit) -SuppressOutput
+            Invoke-InVsEnvironment 'Configure Windows x64' ($configure -f $repo, $ota, $compileLimit, $apiTest) -SuppressOutput
         }
     }
     if ($hostedCompile) {

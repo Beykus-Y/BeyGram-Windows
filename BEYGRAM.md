@@ -135,8 +135,20 @@ The image assets are generated from the BeyGram Android artwork by
 
 Because the executable path, data folder and GUID differ, the two clients use
 different lock files and different local IPC server names and can run at the
-same time. BeyGram never reads or imports Telegram Desktop data: the legacy
-migration folder was renamed to `BeyGram Desktop (Legacy)`.
+same time. Windows defaults to its dedicated AppData profile, not to
+`tdata` beside the executable. An existing profile in the dedicated
+BeyGram AppData folder remains in use. An explicit `-workdir` must be empty
+on first use or contain a marker created by BeyGram. Redirected profile
+folders are refused. Old unmarked portable data stays where it is. If
+you know an isolated older directory belongs only to BeyGram and still
+has its original startup log and profile tag, back it up and run
+`BeyGram.exe -workdir "<old BeyGram folder>" -adopt-beygram-profile`.
+BeyGram checks that the log identifies BeyGram and the same folder.
+Evidence of a co-located Telegram executable or portable folder stops
+startup, even in a marked or default profile. Continue to
+use `-workdir` for that folder on later launches. Do not copy a Telegram
+Desktop profile into BeyGram's AppData folder. Windows uninstall keeps user data and
+removes only the files and shortcuts recorded by the installer.
 
 ## Telegram API credentials
 
@@ -148,8 +160,8 @@ official client credentials.
 * Local build: `$env:BEYGRAM_API_ID` / `$env:BEYGRAM_API_HASH`, or
   `-ApiId` / `-ApiHash`.
 * CI: repository secrets `BEYGRAM_API_ID` and `BEYGRAM_API_HASH`.
-* Test builds may use the documented Telegram test credentials with
-  `-UseTestCredentials` (`17349` / `344583e45741c457fe1862106095a5eb`); they are
+* Local test builds may use the documented Telegram test credentials with
+  `-UseTestCredentials -SkipPackage` (`17349` / `344583e45741c457fe1862106095a5eb`); they are
   rate limited and must never be shipped.
 
 ## Building
@@ -215,3 +227,14 @@ sed -i "s/^Microsoft/Microsoft/g" configure
 ```
 
 An English Visual Studio language pack avoids the workaround.
+
+## DEV promotion review
+
+The main PR's read-only `Exact Windows DEV promotion evidence` job requires
+successful packaging and cold start from a trusted DEV push on the exact
+reviewed head and an identical proposed merge tree. It compares the
+prerelease tag, ZIP size and SHA-256, and the actual published checksum file
+against a receipt from that exact Windows run and attempt, produced after
+smoke. The GitHub receipt artifact expires after 30 days. If the Windows run
+is still pending, rerun the evidence check after the trusted DEV build
+finishes. Draft reviews and the read-only check do not publish or enable OTA.
