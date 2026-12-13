@@ -23,6 +23,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/concurrent_timer.h"
 #include "base/options.h"
 
+#include <QtCore/QFileInfo>
 #include <QtCore/QLoggingCategory>
 #include <QtCore/QStandardPaths>
 #include <QtCore/QLibraryInfo>
@@ -219,6 +220,129 @@ void ComputeInstallationTag() {
 	}
 }
 
+#ifdef Q_OS_WIN
+
+bool HasProfileRedirect(const QString &path) {
+	for (auto current = QDir::cleanPath(path); !current.isEmpty();) {
+		const auto info = QFileInfo(current);
+		if (info.isSymLink() || info.isJunction()) {
+			return true;
+		}
+		const auto parent = info.absolutePath();
+		if (parent == current) {
+			break;
+		}
+		current = parent;
+	}
+	return false;
+}
+
+bool HasTelegramProfileConflict(const QDir &root) {
+	for (const auto &name : { u"Telegram.exe"_q, u"TelegramForcePortable"_q,
+			u"TelegramAlpha_data"_q, u"TelegramBeta_data"_q }) {
+		const auto conflicting = root.filePath(name);
+		if (QFileInfo::exists(conflicting) || HasProfileRedirect(conflicting)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+bool RecognizedLegacyBeyGramProfile(const QDir &root) {
+	// The operator must explicitly select an isolated old BeyGram profile.
+	const auto tagPath = root.filePath(u"tdata/usertag"_q);
+	const auto tag = QFileInfo(tagPath);
+	const auto logPath = root.filePath(u"log.txt"_q);
+	if (HasProfileRedirect(tagPath) || HasProfileRedirect(logPath)
+		|| !tag.isFile() || tag.size() != sizeof(uint64)
+		|| !QFileInfo(logPath).isFile()) {
+		return false;
+	}
+	auto log = QFile(logPath);
+	if (!log.open(QIODevice::ReadOnly)) {
+		return false;
+	}
+	const auto text = QString::fromUtf8(log.read(64 * 1024));
+	const auto canonical = QFileInfo(root.path()).canonicalFilePath();
+	if (canonical.isEmpty()) {
+		return false;
+	}
+	auto branded = false;
+	auto sameFolder = false;
+	for (const auto &line : text.split(u'\n')) {
+		const auto message = line.indexOf(u"] "_q);
+		if (message < 0) {
+			continue;
+		}
+		const auto payload = line.mid(message + 2).trimmed();
+		const auto workDirPrefix = u"Working dir: "_q;
+		if (payload.startsWith(u"BeyGram Desktop: "_q)
+			&& payload.contains(u", Telegram Desktop base: "_q)) {
+			branded = true;
+		} else if (payload.startsWith(workDirPrefix)
+			&& QDir::cleanPath(payload.mid(workDirPrefix.size())).compare(
+				QDir::cleanPath(canonical), Qt::CaseInsensitive) == 0) {
+			sameFolder = true;
+		}
+	}
+	return branded && sameFolder;
+}
+
+bool OpenBeyGramProfile(
+		const QString &path,
+		bool standardProfile,
+		bool adoptLegacy) {
+	if (path.isEmpty() || !QDir::isAbsolutePath(path)
+		|| HasProfileRedirect(path)) {
+		return false;
+	}
+	const auto root = QDir(path);
+	// Even a marked or standard directory can become shared later.
+	if (HasTelegramProfileConflict(root)) {
+		return false;
+	}
+	const auto tdata = root.filePath(u"tdata"_q);
+	const auto tdataInfo = QFileInfo(tdata);
+	if (HasProfileRedirect(tdata) || (tdataInfo.exists() && !tdataInfo.isDir())) {
+		return false;
+	}
+	const auto markerPath = root.filePath(u".beygram-profile"_q);
+	if (HasProfileRedirect(markerPath)) {
+		return false;
+	}
+	const auto markerContents = QByteArray("BeyGram Desktop profile v1\n");
+	const auto ownsProfile = [&] {
+		const auto info = QFileInfo(markerPath);
+		if (!info.isFile() || info.size() != markerContents.size()
+			|| HasProfileRedirect(markerPath)) {
+			return false;
+		}
+		auto marker = QFile(markerPath);
+		return marker.open(QIODevice::ReadOnly)
+			&& marker.read(markerContents.size()) == markerContents;
+	};
+
+	// Only the dedicated AppData profile can predate our marker. An
+	// unmarked non-empty custom directory can belong to another client.
+	if (QFileInfo::exists(markerPath)) {
+		return ownsProfile();
+	}
+	if ((!standardProfile && root.exists() && !root.isEmpty(
+			QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot)
+			&& (!adoptLegacy || !RecognizedLegacyBeyGramProfile(root)))
+		|| !QDir().mkpath(path)) {
+		return false;
+	}
+	auto marker = QFile(markerPath);
+	if (!marker.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
+		return ownsProfile();
+	}
+	const auto written = marker.write(markerContents);
+	return written == markerContents.size() && marker.flush();
+}
+
+#else // Q_OS_WIN
+
 bool MoveLegacyAlphaFolder(const QString &folder, const QString &file) {
 	const auto was = cExeDir() + folder;
 	const auto now = cExeDir() + u"TelegramForcePortable"_q;
@@ -303,6 +427,8 @@ bool CheckPortableVersionFolder() {
 	cSetRealAlphaVersion(v);
 	return true;
 }
+
+#endif // Q_OS_WIN
 
 base::options::toggle OptionFractionalScalingEnabled({
 	.id = kOptionFractionalScalingEnabled,
@@ -390,11 +516,31 @@ int Launcher::exec() {
 		return psFixPrevious();
 	}
 
-	// Before Logs::start(), which is where the working directory gets
-	// chosen: a translocated bundle never sees its TelegramForcePortable.
+	// Before choosing the profile: a translocated bundle never sees its
+	// original executable directory.
 	if (!Platform::CheckAppTranslocation()) {
 		return 0;
 	}
+
+#ifdef Q_OS_WIN
+	// Resolve the explicit or installed profile before any log, crash or
+	// settings call can create files beside BeyGram.exe.
+	const auto standard = psAppDataPath();
+	const auto requested = customWorkingDir() ? _customWorkingDir : standard;
+	const auto standardProfile = !standard.isEmpty()
+		&& QDir::cleanPath(requested).compare(
+			QDir::cleanPath(standard), Qt::CaseInsensitive) == 0;
+	if ((_adoptLegacyProfile && !customWorkingDir())
+		|| !OpenBeyGramProfile(requested, standardProfile, _adoptLegacyProfile)) {
+		qWarning("BeyGram refused an unavailable or unowned profile directory.");
+		return 1;
+	}
+	const auto canonical = QFileInfo(requested).canonicalFilePath();
+	if (canonical.isEmpty()) {
+		return 1;
+	}
+	cForceWorkingDir(canonical);
+#endif // Q_OS_WIN
 
 	// Must be started before Platform is started.
 	Logs::start();
@@ -478,9 +624,11 @@ void Launcher::writeInstallBetaVersionsSetting() {
 	WriteInstallBetaVersionsSetting();
 }
 
+#ifndef Q_OS_WIN
 bool Launcher::checkPortableVersionFolder() {
 	return CheckPortableVersionFolder();
 }
+#endif // !Q_OS_WIN
 
 QStringList Launcher::readArguments(int argc, char *argv[]) const {
 	Expects(argc >= 0);
@@ -578,6 +726,12 @@ uint64 Launcher::installationTag() const {
 QByteArray Launcher::instanceHash() const {
 	static const auto Result = [&] {
 		QByteArray h(32, 0);
+#ifdef Q_OS_WIN
+		// Different copies of BeyGram.exe must not open the same profile.
+		const auto path = QFile::encodeName(
+			QDir::cleanPath(cWorkingDir()).toCaseFolded());
+		hashMd5Hex(path.constData(), path.size(), h.data());
+#else // Q_OS_WIN
 		if (customWorkingDir()) {
 			const auto d = QFile::encodeName(
 				QDir(cWorkingDir()).absolutePath());
@@ -586,6 +740,7 @@ QByteArray Launcher::instanceHash() const {
 			const auto f = QFile::encodeName(cExeDir() + cExeName());
 			hashMd5Hex(f.constData(), f.size(), h.data());
 		}
+#endif // Q_OS_WIN
 		return h;
 	}();
 	return Result;
@@ -610,6 +765,9 @@ void Launcher::processArguments() {
 		{ "-startintray"    , KeyFormat::NoValues },
 		{ "-quit"           , KeyFormat::NoValues },
 		{ "-workdir"        , KeyFormat::OneValue },
+#ifdef Q_OS_WIN
+		{ "-adopt-beygram-profile", KeyFormat::NoValues },
+#endif // Q_OS_WIN
 		{ "--"              , KeyFormat::AllLeftValues },
 		{ "-scale"          , KeyFormat::OneValue },
 	};
@@ -658,6 +816,9 @@ void Launcher::processArguments() {
 	gStartToSettings = parseResult.contains("-tosettings");
 	gStartInTray = parseResult.contains("-startintray");
 	gQuit = parseResult.contains("-quit");
+#ifdef Q_OS_WIN
+	_adoptLegacyProfile = parseResult.contains("-adopt-beygram-profile");
+#endif // Q_OS_WIN
 	_customWorkingDir = parseResult.value("-workdir", {}).join(QString());
 	if (!_customWorkingDir.isEmpty()) {
 		_customWorkingDir = QDir(_customWorkingDir).absolutePath() + '/';

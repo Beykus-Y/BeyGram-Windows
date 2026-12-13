@@ -12,6 +12,11 @@ set(TDESKTOP_API_HASH "" CACHE STRING "Provide 'api_hash' for the Telegram API a
 if (TDESKTOP_API_TEST)
     set(TDESKTOP_API_ID 17349)
     set(TDESKTOP_API_HASH 344583e45741c457fe1862106095a5eb)
+else()
+    string(TOLOWER "${TDESKTOP_API_HASH}" api_hash_lower)
+    if (TDESKTOP_API_ID STREQUAL "17349" OR api_hash_lower STREQUAL "344583e45741c457fe1862106095a5eb")
+        message(FATAL_ERROR "Public Telegram test credentials require an explicit test-only build.")
+    endif()
 endif()
 
 if (TDESKTOP_API_ID STREQUAL "0" OR TDESKTOP_API_HASH STREQUAL "")

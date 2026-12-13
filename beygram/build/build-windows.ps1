@@ -52,23 +52,19 @@ if (-not (Test-Path -LiteralPath $telemetryScript -PathType Leaf)) {
 . $telemetryScript
 
 if ($OtaTestsOnly -and -not $OtaVerification) { throw 'OTA component mode requires isolated verification.' }
-if ($OtaVerification -and ($WidgetHelperOnly -or $env:GITHUB_ACTIONS -cne 'true' -or
+if ($OtaVerification -and ($WidgetHelperOnly -or $PrepareOnly -or $env:GITHUB_JOB -cne 'ota-acceptance' -or $env:GITHUB_ACTIONS -cne 'true' -or
         $env:GITHUB_EVENT_NAME -cne 'pull_request' -or $env:GITHUB_REPOSITORY -cne 'Beykus-Y/BeyGram-Windows' -or
         -not $PortableOnly -or $UseTestCredentials -or $ApiId -or $ApiHash)) {
     throw 'OTA verification is isolated to the repository pull-request runner without production API credentials.'
 }
-if ($UseTestCredentials -and $env:GITHUB_ACTIONS -eq 'true') {
-    throw 'Test credentials cannot be used in a distributable CI build.'
-}
-if ($UseTestCredentials) {
-    $ApiId = '17349'
-    $ApiHash = '344583e45741c457fe1862106095a5eb'
-}
 if ($WidgetHelperOnly -and (-not $SkipDependencies -or $PrepareOnly -or $PortableOnly)) {
     throw 'WidgetHelperOnly is a non-distributable test and requires SkipDependencies.'
 }
-if (-not $PrepareOnly -and -not $WidgetHelperOnly -and -not $OtaVerification -and ($ApiId -cnotmatch '^[1-9]\d{0,9}$' -or $ApiHash -cnotmatch '^[0-9a-fA-F]{32}$')) {
-    throw 'Telegram API credentials are missing. Pass -ApiId/-ApiHash, set BEYGRAM_API_ID/BEYGRAM_API_HASH, or use -UseTestCredentials for a local test build.'
+if (-not $OtaVerification) {
+    . (Join-Path $PSScriptRoot 'build-credential-policy.ps1')
+    Assert-BeyGramBuildCredentials -ApiId $ApiId -ApiHash $ApiHash `
+        -UseTestCredentials:$UseTestCredentials -SkipPackage:$SkipPackage `
+        -Hosted:($env:GITHUB_ACTIONS -ieq 'true') -NoApplication:($PrepareOnly -or $WidgetHelperOnly)
 }
 
 Write-BeygramTelemetry -Path $telemetryPath -Phase 'script:start'
@@ -282,7 +278,8 @@ try {
     $hostedCompile = $env:GITHUB_ACTIONS -ceq 'true'
     $jobs = if ($hostedCompile) { 1 } else { 3 }
     $compileLimit = if ($hostedCompile) { '-DBEYGRAM_LIMIT_MSVC_PROCESSES=ON' } else { '-DBEYGRAM_LIMIT_MSVC_PROCESSES=OFF' }
-    $credentials = '-D TDESKTOP_API_TEST=OFF -D TDESKTOP_BUILD_UPDATE_TESTS=OFF -D "TDESKTOP_API_ID=%BEYGRAM_API_ID%" -D "TDESKTOP_API_HASH=%BEYGRAM_API_HASH%"'
+    $apiTest = if ($UseTestCredentials) { 'ON' } else { 'OFF' }
+    $credentials = ('-D TDESKTOP_API_TEST={0} -D TDESKTOP_BUILD_UPDATE_TESTS=OFF -D "TDESKTOP_API_ID=%BEYGRAM_API_ID%" -D "TDESKTOP_API_HASH=%BEYGRAM_API_HASH%"' -f $apiTest)
     if ($OtaVerification) {
         if (-not $env:BEYGRAM_OTA_BUILD -or $env:BEYGRAM_OTA_CHANNEL -cne 'dev') {
             throw 'Isolated verification requires a numbered build and an ephemeral trust pin.'
