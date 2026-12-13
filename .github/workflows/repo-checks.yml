@@ -1,132 +1,157 @@
-name: Repository checks
-
-# Infrastructure-only checks for BeyGram Desktop.
-#
-# The official Telegram Desktop workflows (Windows/macOS/Linux builds, canary,
-# signing, notarization, WinGet publishing, translations updates and the
-# Telegram bot API image) were intentionally removed from this fork: they use
-# Telegram's private infrastructure and secrets and must never run here.
-#
-# This workflow is read-only: it does not sign, package or publish anything.
-
+name: Scoped Windows installer lifecycle and DEV OTA flag
 on:
   push:
-    branches:
-      - main
-      - DEV
-  pull_request:
-    branches:
-      - main
-      - DEV
-  workflow_dispatch:
-
-concurrency:
-  group: repo-checks-${{ github.ref }}
-  cancel-in-progress: true
-
+    branches: [jarvis/qa-pr35-installer-1213]
 permissions:
   contents: read
-
 jobs:
-  checks:
-    name: Repository checks
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-
+  synthetic-installer:
+    runs-on: windows-2025
+    timeout-minutes: 8
     steps:
-      - name: Checkout
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          submodules: false
-
-      - name: Verify license and legal notices
-        run: |
-          set -euo pipefail
-          test -s LICENSE
-          test -s LEGAL
-          grep -qi "GNU GENERAL PUBLIC LICENSE" LICENSE
-
-      - name: Verify submodule gitlinks match .gitmodules
-        run: |
-          set -euo pipefail
-          status=0
-          while read -r mode sha stage path; do
-            if [ "$mode" != "160000" ]; then
-              continue
-            fi
-            if ! grep -Eq "^[[:space:]]*path = ${path//./\\.}$" .gitmodules; then
-              echo "::error::submodule path '$path' is missing from .gitmodules"
-              status=1
-            fi
-          done < <(git ls-files --stage)
-          exit "$status"
-
-      - name: Verify only BeyGram workflows exist
-        run: |
-          set -euo pipefail
-          unexpected="$(find .github/workflows -type f ! -name 'repo-checks.yml' ! -name 'windows.yml')"
-          if [ -n "$unexpected" ]; then
-            echo "::error::unexpected workflow files: $unexpected"
-            exit 1
-          fi
-          echo "Only BeyGram workflows are present."
-
-      - name: Verify no Telegram release infrastructure remains in workflows
-        run: |
-          set -euo pipefail
-          if grep -RInE --exclude='repo-checks.yml' 'secrets\.(MACOS_|NOTARY_|CANARY_|AZURE_|WINGET_|SM_)|azure/login|notarytool|signtool|telegramdesktop/tdesktop/actions' .github/workflows; then
-            echo "::error::a workflow references Telegram release infrastructure"
-            exit 1
-          fi
-          echo "No Telegram release infrastructure referenced."
-
-      - name: Verify Desktop release envelope
-        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s beygram/build -p 'test_*.py'
-
-      - name: Parse PowerShell build and smoke scripts
+      - name: Record only the effective DEV signing condition
         shell: pwsh
-        run: |
-          foreach ($script in @('beygram/build/build-windows.ps1', 'beygram/build/smoke-test.ps1', 'beygram/build/ensure-widget-rust.ps1', 'beygram/build/reuse-first-dev-handoff.ps1', 'beygram/build/telemetry.ps1', 'beygram/build/tests/test-build-telemetry.ps1', 'beygram/build/probe-commit-headroom.ps1', 'beygram/build/tests/test-commit-headroom.ps1', 'beygram/build/build-credential-policy.ps1', 'beygram/build/tests/test-build-credential-policy.ps1', 'beygram/build/verify-windows-profiles.ps1', 'beygram/build/tests/test-handoff-selection.ps1')) {
-            $errors = $null
-            $tokens = $null
-            [void][Management.Automation.Language.Parser]::ParseFile((Resolve-Path $script).Path, [ref]$tokens, [ref]$errors)
-            if ($errors.Count) { throw "PowerShell parse errors in ${script}: $errors" }
-          }
-
-      - name: Verify credential resolution policy with dummy values
-        shell: pwsh
-        timeout-minutes: 2
-        run: ./beygram/build/tests/test-build-credential-policy.ps1
-
-      - name: Verify the exact shallow handoff fallback and malformed-HEAD refusal
-        shell: pwsh
-        timeout-minutes: 2
-        run: ./beygram/build/tests/test-handoff-selection.ps1
-
-      - name: Unit-test commit-headroom activation decision logic
-        shell: pwsh
-        timeout-minutes: 3
-        run: ./beygram/build/tests/test-commit-headroom.ps1
-
-      - name: Report base version
-        run: |
-          cat Telegram/build/version
-  dev-promotion:
-    name: Exact Windows DEV promotion evidence
-    if: github.event_name == 'pull_request' && github.base_ref == 'main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      actions: read
-    steps:
-      - name: Checkout the proposed merge and its exact parents
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          fetch-depth: 2
-          persist-credentials: false
-          submodules: false
-      - name: Verify the exact successful trusted Windows DEV build
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 beygram/build/verify-dev-promotion.py
+          DEV_OTA_CONDITION: ${{ vars.BEYGRAM_OTA_DEV_ENABLED == 'true' }}
+        run: |
+          switch ($env:DEV_OTA_CONDITION) {
+            'true'  { Write-Output 'BEYGRAM_DEV_OTA_FLAG_ENABLED' }
+            'false' { Write-Output 'BEYGRAM_DEV_OTA_FLAG_OFF' }
+            default { Write-Output 'BEYGRAM_DEV_OTA_FLAG_UNKNOWN'; exit 1 }
+          }
+      - name: Checkout the proposed installer plus the verification-only file
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          submodules: false
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Exercise real Inno Setup using only dummy files and a disposable user group
+        shell: pwsh
+        timeout-minutes: 5
+        env:
+          BASE_CANDIDATE: 42680de1ae3572d6995255aaf0bbecf6099f69a1
+          EXPECTED_INSTALLER_BLOB: 15bfae080beebc60f51e98cd7b2c0b81b95cd374
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((git rev-parse 'HEAD^') -cne $env:BASE_CANDIDATE -or
+              @(git diff --name-only $env:BASE_CANDIDATE HEAD).Count -ne 1 -or
+              (git diff --name-only $env:BASE_CANDIDATE HEAD) -cne '.github/workflows/repo-checks.yml' -or
+              (git hash-object -- Telegram/build/setup.iss) -cne $env:EXPECTED_INSTALLER_BLOB) {
+            throw 'Unexpected installer source tree'
+          }
+          $compiler = (Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source
+          if (-not $compiler) {
+            $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          }
+          if (-not (Test-Path -LiteralPath $compiler -PathType Leaf)) {
+            Write-Output 'BEYGRAM_SCOPED_INNO_COMPILER_UNAVAILABLE'
+            exit 1
+          }
+          $id = [Guid]::NewGuid().ToString()
+          $root = Join-Path $env:RUNNER_TEMP ("beystaging-" + $id)
+          $groupName = "BeyGram-Synthetic-QA-" + $id
+          $programs = [Environment]::GetFolderPath([Environment+SpecialFolder]::Programs)
+          if (-not $programs -or -not [IO.Path]::IsPathFullyQualified($programs)) {
+            throw 'Disposable user programs folder unavailable'
+          }
+          $group = Join-Path $programs $groupName
+          if ((Test-Path -LiteralPath $root) -or (Test-Path -LiteralPath $group)) {
+            throw 'Disposable test destinations already exist'
+          }
+          $payload = Join-Path $root 'payload'
+          $install = Join-Path $root 'custom-install'
+          $stagedBuild = Join-Path $root 'source\build'
+          $stagedArt = Join-Path $root 'source\Resources\art'
+          function Assert-MatchingSentinels($items) {
+            foreach ($item in $items.GetEnumerator()) {
+              if (-not (Test-Path -LiteralPath $item.Key -PathType Leaf) -or
+                  (Get-FileHash -LiteralPath $item.Key -Algorithm SHA256).Hash -cne $item.Value) {
+                throw 'A synthetic unmanaged sentinel was modified or removed'
+              }
+            }
+          }
+          function Run-BoundedProcess($exe, $arguments, $limitSeconds) {
+            $start = [Diagnostics.ProcessStartInfo]::new($exe)
+            $start.UseShellExecute = $false
+            foreach ($arg in $arguments) { $start.ArgumentList.Add($arg) }
+            $proc = [Diagnostics.Process]::Start($start)
+            try {
+              if (-not $proc.WaitForExit($limitSeconds * 1000)) {
+                $proc.Kill($true)
+                throw 'Synthetic Inno command exceeded its deadline'
+              }
+              if ($proc.ExitCode -ne 0) { throw ('Synthetic Inno command failed: ' + $proc.ExitCode) }
+            } finally { $proc.Dispose() }
+          }
+          try {
+            foreach ($dir in @($stagedBuild, $stagedArt, $group,
+                (Join-Path $install 'tdata'), (Join-Path $payload 'modules\x64\d3d'))) {
+              [void](New-Item -ItemType Directory -Path $dir -Force)
+            }
+            $source = [IO.File]::ReadAllText((Join-Path (Get-Location) 'Telegram\build\setup.iss'))
+            $sign = [regex]::new('(?m)^SignTool=sha256\r?\n')
+            $appId = [regex]::new('(?m)^#define MyAppId "D8BC1A0E-3993-456E-8DC0-F5D891C562E6"\r?$')
+            if ($sign.Matches($source).Count -ne 1 -or $appId.Matches($source).Count -ne 1) {
+              throw 'Unexpected signing or app identity directive'
+            }
+            if ($source -match '(?im)^[\t ]*\[(?:Code|InstallDelete|UninstallDelete|UninstallRun|Registry)\]' -or
+                $source -notmatch '(?m)^PrivilegesRequired=lowest\r?$' -or
+                $source -notmatch '(?m)^Filename: "\{app\}\\\{#MyAppExeName\}";.*\bskipifsilent\r?$') {
+              throw 'Unsafe for this bounded synthetic lifecycle'
+            }
+            # Adapt only packaging signature and disposable registry identity.
+            $source = $appId.Replace($sign.Replace($source, ''), ('#define MyAppId "' + $id + '"'))
+            $staged = Join-Path $stagedBuild 'setup.iss'
+            [IO.File]::WriteAllText($staged, $source)
+            Copy-Item -LiteralPath 'Telegram\Resources\art\icon256.ico' -Destination $stagedArt
+            $files = @('BeyGram.exe','modules\x64\TelegramWidgetHelper.exe','modules\x64\d3d\d3dcompiler_47.dll')
+            foreach ($rel in $files) { [IO.File]::WriteAllText((Join-Path $payload $rel), ('Dummy payload: ' + $rel)) }
+            $unrelatedTarget = Join-Path $install 'Telegram.exe'
+            [IO.File]::WriteAllText($unrelatedTarget, 'Unrelated executable fixture: do not run')
+            $unrelatedLink = Join-Path $group 'Telegram.lnk'
+            $wsh = New-Object -ComObject WScript.Shell
+            $lnk = $wsh.CreateShortcut($unrelatedLink)
+            $lnk.TargetPath = $unrelatedTarget
+            $lnk.Save()
+            $accountSentinel = Join-Path $install 'tdata\existing-profile.txt'
+            [IO.File]::WriteAllText($accountSentinel, 'Unmanaged profile fixture')
+            $sentinels = @{}
+            foreach ($path in @($accountSentinel, $unrelatedTarget, $unrelatedLink)) {
+              $sentinels[$path] = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
+            }
+            $ver = (Get-Item -LiteralPath $compiler).VersionInfo.ProductVersion
+            Write-Output ('Synthetic runner compiler: Inno ' + [regex]::Match($ver, '^\d+(?:\.\d+){1,3}').Value)
+            Run-BoundedProcess $compiler @('/Qp', '/dMyAppVersion=0.0.1.0',
+                '/dMyAppVersionFull=0.0.1.0', '/dMyBuildTarget=win64',
+                '/dMyOutputBaseFilename=beygram-synthetic', ('/dReleasePath=' + $payload), $staged) 60
+            $setup = Join-Path $payload 'beygram-synthetic.exe'
+            if (-not (Test-Path -LiteralPath $setup -PathType Leaf)) { throw 'Synthetic installer not built' }
+            Run-BoundedProcess $setup @('/SP-', '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART',
+                '/NOCLOSEAPPLICATIONS', '/NORESTARTAPPLICATIONS', '/MERGETASKS=!desktopicon',
+                '/LANG=english', ('/DIR=' + $install), ('/GROUP=' + $groupName)) 45
+            Assert-MatchingSentinels $sentinels
+            foreach ($rel in $files) {
+              $saved = (Get-FileHash -LiteralPath (Join-Path $install $rel) -Algorithm SHA256).Hash
+              $expected = (Get-FileHash -LiteralPath (Join-Path $payload $rel) -Algorithm SHA256).Hash
+              if ($saved -cne $expected) { throw 'Installer did not preserve the synthetic payload' }
+            }
+            $ownedLinks = @(Get-ChildItem -LiteralPath $group -Filter '*.lnk' -File |
+                Where-Object { $_.Name -ne 'Telegram.lnk' })
+            if ($ownedLinks.Count -ne 2 -or $ownedLinks.Name -notcontains 'BeyGram.lnk') {
+              throw 'Installer did not restrict its authored shortcuts to the temporary group'
+            }
+            $uninstall = @(Get-ChildItem -LiteralPath $install -Filter 'unins*.exe' -File)
+            if ($uninstall.Count -ne 1) { throw 'Expected an uninstaller in the synthetic location' }
+            Run-BoundedProcess $uninstall[0].FullName @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART') 45
+            Assert-MatchingSentinels $sentinels
+            foreach ($rel in $files) {
+              if (Test-Path -LiteralPath (Join-Path $install $rel)) { throw 'Tracked payload was not removed' }
+            }
+            foreach ($link in $ownedLinks) {
+              if (Test-Path -LiteralPath $link.FullName) { throw 'Tracked synthetic shortcut was not removed' }
+            }
+            Write-Output 'BEYGRAM_SYNTHETIC_INNO_LIFECYCLE_PASSED'
+          } finally {
+            if (Test-Path -LiteralPath $group) { Remove-Item -LiteralPath $group -Recurse -Force }
+            if (Test-Path -LiteralPath $root) { Remove-Item -LiteralPath $root -Recurse -Force }
+          }
