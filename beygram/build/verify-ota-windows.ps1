@@ -201,6 +201,8 @@ $ruleName = "BeyGram OTA acceptance $nonce"
 $old = Join-Path $fixtureRoot 'old'
 $oldExe = Join-Path $old 'BeyGram.exe'
 $bootstrapHash = Join-Path $fixtureRoot 'bootstrap.sha256'
+$bootstrapProfile = Join-Path $fixtureRoot 'bootstrap-profile.json'
+$out = Join-Path $repo 'out'
 $receipts = Join-Path $env:RUNNER_TEMP "beygram-ota-receipts-$nonce"
 if ($Mode -eq 'CleanupFixtures') {
     Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue |
@@ -224,6 +226,32 @@ function Save-BeyGramOtaReceipt([int]$Number, [string]$Hash) {
     Write-Output "BEYGRAM_OTA_VERIFY_BUILD $json"
     "receipts=$receipts" >> $env:GITHUB_OUTPUT
 }
+function Assert-BeyGramOtaBudget([int]$MinimumMinutes) {
+    if ($env:BEYGRAM_OTA_JOB_DEADLINE_EPOCH -cnotmatch '^[1-9][0-9]{9}$') {
+        throw 'Missing the disposable runner time budget.'
+    }
+    $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    $remaining = [long]$env:BEYGRAM_OTA_JOB_DEADLINE_EPOCH - $now
+    if ($remaining -lt ($MinimumMinutes * 60) -or $remaining -gt (355 * 60)) {
+        throw 'The disposable Windows runner has insufficient time for this OTA validation phase.'
+    }
+    Write-Host "BEYGRAM_OTA_JOB_BUDGET remaining_s=$remaining minimum_s=$($MinimumMinutes * 60)"
+}
+
+function Get-BeyGramOtaBuildProfile([int]$BuildNumber) {
+    $project = Join-Path $out 'Telegram\Telegram.vcxproj'
+    $header = Get-Content -Raw -LiteralPath (Join-Path $out 'Telegram\beygram_ota_config.h')
+    $numberLine = "auto kBuild = ${BuildNumber}LL;"
+    if ($header.Split($numberLine, [StringSplitOptions]::None).Count -ne 2) {
+        throw 'The generated trust header does not have the selected fixture build identity.'
+    }
+    $normalizedHeader = $header.Replace($numberLine,'auto kBuild = <fixture-build>;')
+    return [ordered]@{
+        project_sha256 = (Get-FileHash -LiteralPath $project -Algorithm SHA256).Hash;
+        header_sha256 = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($normalizedHeader)))
+    }
+}
+
 function Confirm-BeyGramOtaBootstrap {
     $expected = (Get-Content -LiteralPath $bootstrapHash -Raw).Trim()
     if ($expected -cnotmatch '^[A-F0-9]{64}$' -or (Get-FileHash -LiteralPath $oldExe -Algorithm SHA256).Hash -cne $expected) {
@@ -243,8 +271,10 @@ if ($Mode -eq 'BuildBootstrap') {
     if ($LASTEXITCODE -ne 0) { throw 'Generating the ephemeral CI key failed.' }
     & $openssl pkey -in $secret -pubout -out $public
     if ($LASTEXITCODE -ne 0) { throw 'Exporting the ephemeral CI pin failed.' }
+    Assert-BeyGramOtaBudget -MinimumMinutes 325
     $env:BEYGRAM_OTA_BUILD = '42'
-    & $build -Configuration Release -SkipDependencies -PortableOnly -OtaVerification
+    & $build -Configuration Release -SkipDependencies -PortableOnly -OtaVerification -OtaAcceptanceRelink
+    Get-BeyGramOtaBuildProfile 42 | ConvertTo-Json -Compress | Set-Content -LiteralPath $bootstrapProfile -Encoding ascii
     & python (Join-Path $repo 'beygram\build\desktop-release.py') $archive $source 42
     if ($LASTEXITCODE -ne 0) { throw 'Build-42 package failed independent validation.' }
     $packageHash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
@@ -258,8 +288,16 @@ if ($Mode -eq 'BuildCandidate') {
     if (-not (Test-Path -LiteralPath $secret -PathType Leaf) -or -not (Test-Path -LiteralPath $public -PathType Leaf)) {
         throw 'The original runner-only ephemeral signing key is not available.'
     }
+    Assert-BeyGramOtaBudget -MinimumMinutes 20
     $env:BEYGRAM_OTA_BUILD = '43'
-    & $build -Configuration Release -SkipDependencies -PortableOnly -OtaVerification
+    & $build -Configuration Release -SkipDependencies -PortableOnly -OtaVerification -OtaAcceptanceRelink
+    $aProfile = Get-Content -Raw -LiteralPath $bootstrapProfile | ConvertFrom-Json
+    $bProfile = Get-BeyGramOtaBuildProfile 43
+    if ($aProfile.project_sha256 -cne $bProfile.project_sha256 -or $aProfile.header_sha256 -cne $bProfile.header_sha256) {
+        throw 'The actual A and B builds differed outside the single generated build-number constant.'
+    }
+    Write-Host 'BEYGRAM_OTA_IDENTICAL_A_B_PROJECT_PASSED'
+    Assert-BeyGramOtaBudget -MinimumMinutes 11
     $manifest = Join-Path $fixtureRoot 'manifest.json'
     $signature = Join-Path $fixtureRoot 'manifest.sig'
     & python (Join-Path $repo 'beygram\build\desktop-release.py') $archive $env:BEYGRAM_EXACT_SOURCE 43 --manifest $manifest
@@ -285,6 +323,7 @@ tampered = bytes([sig[0] ^ 1]) + sig[1:]
     Remove-Item -LiteralPath $secret -Force
     return
 }
+Assert-BeyGramOtaBudget -MinimumMinutes 10
 $accountCreated = $false
 $child = $null
 try {

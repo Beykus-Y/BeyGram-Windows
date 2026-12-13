@@ -127,9 +127,16 @@ option(BEYGRAM_OTA_RELINK_PROFILE_PROBE "Generate the Windows OTA relink compari
 if(BEYGRAM_OTA_RELINK_PROFILE_PROBE)
     if(NOT WIN32 OR NOT MSVC OR build_winstore OR NOT DESKTOP_APP_DISABLE_AUTOUPDATE
         OR NOT TDESKTOP_API_TEST OR NOT TDESKTOP_BUILD_UPDATE_TESTS
-        OR NOT BEYGRAM_OTA_RELOCATION_PROBE OR NOT BEYGRAM_OTA_RELOCATION_OBJECT
-        OR BEYGRAM_OTA_BUILD STREQUAL "0")
+        OR NOT "$ENV{GITHUB_ACTIONS}" STREQUAL "true"
+        OR NOT "$ENV{GITHUB_EVENT_NAME}" STREQUAL "pull_request"
+        OR NOT "$ENV{GITHUB_REPOSITORY}" STREQUAL "Beykus-Y/BeyGram-Windows"
+        OR NOT BEYGRAM_OTA_BUILD MATCHES "^4[23]$")
         message(FATAL_ERROR "The relink comparison profile requires the disposable test-only OTA fixture")
+    endif()
+    if(NOT "$ENV{GITHUB_JOB}" STREQUAL "ota-acceptance"
+        AND NOT ("$ENV{GITHUB_JOB}" STREQUAL "ota-relocation-receiver"
+            AND BEYGRAM_OTA_RELOCATION_PROBE AND BEYGRAM_OTA_RELOCATION_OBJECT))
+        message(FATAL_ERROR "The relink comparison profile is unavailable in this CI job")
     endif()
     # The pinned common options choose /DEBUG:NONE for an empty format.
     # Preserve /OPT:REF and the previous /DEBUG default of NOICF explicitly.

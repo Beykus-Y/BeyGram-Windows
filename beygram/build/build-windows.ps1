@@ -25,6 +25,7 @@ param(
     [switch]$Fresh,
     [switch]$PortableOnly,
     [switch]$OtaVerification,
+    [switch]$OtaAcceptanceRelink,
     [switch]$OtaTestsOnly,
     [switch]$PrepareOnly,
     [switch]$WidgetHelperOnly
@@ -59,6 +60,11 @@ if ($OtaVerification -and ($WidgetHelperOnly -or $PrepareOnly -or $env:GITHUB_JO
 }
 if ($WidgetHelperOnly -and (-not $SkipDependencies -or $PrepareOnly -or $PortableOnly)) {
     throw 'WidgetHelperOnly is a non-distributable test and requires SkipDependencies.'
+}
+if ($OtaAcceptanceRelink -and (-not $OtaVerification -or $OtaTestsOnly -or $Fresh -or
+        $Configuration -cne 'Release' -or -not $SkipDependencies -or $SkipPackage -or
+        $env:BEYGRAM_OTA_BUILD -cnotmatch '^4[23]$' -or -not $env:RUNNER_TEMP)) {
+    throw 'The no-PDB acceptance build requires the exact same-runner Release fixture.'
 }
 if (-not $OtaVerification) {
     . (Join-Path $PSScriptRoot 'build-credential-policy.ps1')
@@ -290,11 +296,28 @@ try {
     # No MSBuild text log is produced in the credentialed job. Only the fixed
     # numeric telemetry file below is exported from this build.
     $compileCommand = '"{0}" --build "{1}" --config {2} --target Telegram --parallel {3}' -f $cmake, $out, $Configuration, $jobs
+    if ($OtaAcceptanceRelink) {
+        $ota += ' -D BEYGRAM_OTA_RELINK_PROFILE_PROBE=ON'
+        $linkClockPath = Join-Path $env:RUNNER_TEMP ('beygram-ota-link-' + [guid]::NewGuid().ToString('N'))
+        $clockTargets = Join-Path $PSScriptRoot 'ota-link-clock.targets'
+        $compileCommand += ' -- /p:ForceImportAfterCppTargets="{0}" /p:BeyGramOtaClockPrefix="{1}" /p:BeyGramOtaClockTarget=Telegram' -f $clockTargets, $linkClockPath
+    }
     Invoke-BeygramStage 'configure' {
         if ($hostedCompile) {
             Invoke-RestrictedHostedStage 'Configure Windows x64' ($configure -f $repo, $credentials, $ota, $compileLimit)
         } else {
             Invoke-InVsEnvironment 'Configure Windows x64' ($configure -f $repo, $credentials, $ota, $compileLimit) -SuppressOutput
+        }
+    }
+    if ($OtaAcceptanceRelink) {
+        [xml]$otaProject = Get-Content -Raw -LiteralPath (Join-Path $out 'Telegram\Telegram.vcxproj')
+        $otaProfile = @($otaProject.SelectNodes("//*[local-name()='ItemDefinitionGroup'][contains(@Condition, 'Release|x64')]"))
+        if ($otaProfile.Count -ne 1 -or
+                $otaProfile[0].SelectSingleNode("*[local-name()='ClCompile']/*[local-name()='DebugInformationFormat']/text()[. != 'None']") -or
+                -not $otaProfile[0].SelectSingleNode("*[local-name()='Link']/*[local-name()='GenerateDebugInformation']/text()[. = 'false']") -or
+                -not $otaProfile[0].SelectSingleNode("*[local-name()='Link']/*[local-name()='OptimizeReferences']/text()[. = 'true']") -or
+                -not $otaProfile[0].SelectSingleNode("*[local-name()='Link']/*[local-name()='EnableCOMDATFolding']/text()[. = 'false']")) {
+            throw 'The actual Telegram Release project did not select the reviewed no-PDB profile.'
         }
     }
     if ($OtaVerification) {
@@ -315,7 +338,34 @@ try {
         }
         if ($OtaTestsOnly) { return }
         Invoke-BeygramStage 'compile' {
-            Invoke-RestrictedHostedStage 'Compile Windows x64' $compileCommand -SampleCompile -OtaTestLinkDetail:$OtaVerification
+            $appCompileAt = [DateTime]::UtcNow
+            try {
+                Invoke-RestrictedHostedStage 'Compile Windows x64' $compileCommand -SampleCompile -OtaTestLinkDetail:$OtaVerification
+                if ($OtaAcceptanceRelink) {
+                    $linkStart = [long](Get-Content -LiteralPath "$linkClockPath.start" -Raw).Trim([char]0xfeff).Trim()
+                    $linkEnd = [long](Get-Content -LiteralPath "$linkClockPath.end" -Raw).Trim([char]0xfeff).Trim()
+                    $compileEnd = [DateTime]::UtcNow.Ticks
+                    $objects = @(Get-ChildItem -LiteralPath (Join-Path $out 'Telegram\Telegram.dir\Release') -Filter '*.obj' -Recurse -File |
+                        Where-Object { $_.LastWriteTimeUtc -ge $appCompileAt })
+                    $otaObjectCount = @($objects | Where-Object Name -CEQ 'beygram_ota_win.obj').Count
+                    if ($linkStart -lt $appCompileAt.Ticks -or $linkEnd -le $linkStart -or
+                            $linkEnd -gt $compileEnd -or $otaObjectCount -ne 1 -or $objects.Count -lt 1) {
+                        throw 'The actual Telegram build did not produce bounded link evidence and a recompiled OTA runtime object.'
+                    }
+                    $numbers = [ordered]@{
+                        schema = 1; build = [int]$env:BEYGRAM_OTA_BUILD;
+                        telegram_objects_written = $objects.Count;
+                        compile_and_link_ms = [long](($compileEnd - $appCompileAt.Ticks) / 10000);
+                        telegram_link_start_offset_ms = [long](($linkStart - $appCompileAt.Ticks) / 10000);
+                        telegram_link_end_offset_ms = [long](($linkEnd - $appCompileAt.Ticks) / 10000)
+                    }
+                    Write-Host ('BEYGRAM_OTA_APP_BUILD_EVIDENCE ' + ($numbers | ConvertTo-Json -Compress))
+                }
+            } finally {
+                if ($OtaAcceptanceRelink) {
+                    Remove-Item -LiteralPath "$linkClockPath.start","$linkClockPath.end" -Force -ErrorAction SilentlyContinue
+                }
+            }
         }
     } else {
         Invoke-BeygramStage 'compile' {

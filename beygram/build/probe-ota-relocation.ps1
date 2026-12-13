@@ -163,9 +163,20 @@ function Confirm-RelinkProfiles([string]$Configure) {
     $a = Get-RelinkProfile
     $aMs = $timer.ElapsedMilliseconds
     $timer.Restart()
+    $configureAWithoutPdb = $Configure + ' -D BEYGRAM_OTA_RELINK_PROFILE_PROBE=ON || exit /b 1'
+    Invoke-PinnedBuild -Stage configure -Commands @($configureAWithoutPdb)
+    $aWithoutPdb = Get-RelinkProfile
+    $aWithoutPdbMs = $timer.ElapsedMilliseconds
+    $timer.Restart()
     Invoke-PinnedBuild -Stage configure -Commands @($configureB)
     $b = Get-RelinkProfile
     $bMs = $timer.ElapsedMilliseconds
+    if ($aWithoutPdb.compile_debug -cne $b.compile_debug -or $aWithoutPdb.link_debug -cne $b.link_debug -or
+            $aWithoutPdb.link_ref -cne $b.link_ref -or $aWithoutPdb.link_icf -cne $b.link_icf -or
+            $aWithoutPdb.project_without_debug_fields -cne $b.project_without_debug_fields -or
+            $aWithoutPdb.header -cne $a.header) {
+        throw 'Test builds A and B do not share the identical no-PDB Release project and baseline trust pin.'
+    }
     if ($a.compile_debug -cne 'OldStyle' -or $b.compile_debug -cnotin @('', 'None') -or
             $a.link_debug -cnotin @('true','DebugFull') -or $b.link_debug -cne 'false' -or
             $a.link_icf -cnotin @('', 'false') -or $b.link_icf -cne 'false' -or
@@ -191,7 +202,7 @@ function Confirm-RelinkProfiles([string]$Configure) {
             $a.header.Replace('auto kBuild = 42LL;', 'auto kBuild = 43LL;') -cne $b.header) {
         throw 'The two generated trust headers must differ only in the build constant.'
     }
-    Write-Host "BEYGRAM_OTA_RELINK_PROFILE_PASSED configure_a_ms=$aMs configure_b_ms=$bMs app_compile=not_run app_link=not_run"
+    Write-Host "BEYGRAM_OTA_RELINK_PROFILE_PASSED configure_baseline_ms=$aMs configure_a_ms=$aWithoutPdbMs configure_b_ms=$bMs app_compile=not_run app_link=not_run"
 }
 
 try {
@@ -229,7 +240,16 @@ try {
     Confirm-RelinkProfiles -Configure $configure
     # Return to the unmodified normal profile before the existing signature fixture.
     Invoke-PinnedBuild -Stage configure -Commands @($configure + ' -D BEYGRAM_OTA_RELINK_PROFILE_PROBE=OFF || exit /b 1')
-    Invoke-PinnedBuild -Stage receiver_link -Commands @(('"{0}" --build "{1}" --config Release --target beygram_ota_relocation_link --parallel 1' -f $cmake, $out))
+    $clock = Join-Path $tmp 'fixture-link'
+    $clockTargets = Join-Path $PSScriptRoot 'ota-link-clock.targets'
+    Invoke-PinnedBuild -Stage receiver_link -Commands @(('"{0}" --build "{1}" --config Release --target beygram_ota_relocation_link --parallel 1 -- /p:ForceImportAfterCppTargets="{2}" /p:BeyGramOtaClockPrefix="{3}" /p:BeyGramOtaClockTarget=beygram_ota_relocation_link' -f $cmake, $out, $clockTargets, $clock))
+    $linkStart = [long](Get-Content -LiteralPath "$clock.start" -Raw).Trim([char]0xfeff).Trim()
+    $linkEnd = [long](Get-Content -LiteralPath "$clock.end" -Raw).Trim([char]0xfeff).Trim()
+    if ($linkStart -le 0 -or $linkEnd -le $linkStart -or
+            ($linkEnd - $linkStart) -gt [TimeSpan]::FromMinutes(3).Ticks) {
+        throw 'The real fixture link did not produce bounded link start and end evidence.'
+    }
+    Write-Host "BEYGRAM_OTA_LINK_CLOCK_FIXTURE_PASSED link_ms=$([long](($linkEnd - $linkStart) / 10000))"
 
     $payload = Join-Path $tmp 'payload'
     $manifest = Join-Path $tmp 'manifest.json'

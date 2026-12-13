@@ -41,6 +41,7 @@ on:
       - 'beygram/build/verify-ota-windows.ps1'
       - 'beygram/build/probe-ota-relocation.ps1'
       - 'beygram/build/probe-ota-disk-admission.ps1'
+      - 'beygram/build/ota-link-clock.targets'
 
 concurrency:
   group: desktop-win64-dev-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
@@ -452,7 +453,7 @@ jobs:
   ota-acceptance:
     name: Windows signed OTA verification (no secrets)
     needs: ota-handoff
-    # This draft runs only the short cross-VM pilot; this is not full OTA acceptance.
+    # Hold until independent review and the verified exact DEV base receipts.
     if: ${{ false }}
     runs-on: windows-2025-vs2026
     timeout-minutes: 360
@@ -462,6 +463,13 @@ jobs:
     env:
       BEYGRAM_EXACT_SOURCE: ${{ github.event.pull_request.head.sha }}
     steps:
+      - name: Start the fail-closed runner time budget
+        shell: pwsh
+        timeout-minutes: 1
+        run: |
+          $deadline = [DateTimeOffset]::UtcNow.AddMinutes(355).ToUnixTimeSeconds()
+          "BEYGRAM_OTA_JOB_DEADLINE_EPOCH=$deadline" >> $env:GITHUB_ENV
+
       - name: Checkout the exact review head and pinned submodules
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -512,38 +520,48 @@ jobs:
         shell: pwsh
         run: .\beygram\build\ensure-widget-rust.ps1
 
-      - name: Check whether the first verified DEV ZIP has shipped
+      - name: Verify the exact hardened DEV published package and consumed dependency digest
         id: first_zip
         shell: bash
+        timeout-minutes: 4
         env:
           GH_TOKEN: ${{ github.token }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
+          DEPENDENCY_SHA256: ${{ needs.ota-handoff.outputs.sha256 }}
         run: |
           set -euo pipefail
-          [[ "$PR_BASE" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$PR_BASE" == '7772fe34f15f82715411d6f4a333d3af5d5c2ba2' ]]
+          [[ "$DEPENDENCY_SHA256" =~ ^[a-f0-9]{64}$ ]]
+          git fetch --no-tags --depth=1 origin "$PR_BASE"
+          gate="$(mktemp)"
+          trap 'rm -f -- "$gate"' EXIT
+          git show "${PR_BASE}:beygram/build/verify-dev-promotion.py" > "$gate"
+          python - "$gate" "$PR_BASE" <<'PY'
+          import os, runpy, sys
+          trusted = runpy.run_path(sys.argv[1])
+          token = os.environ['GH_TOKEN']
+          run, tag = trusted['verify_build'](trusted['github_api'](token), trusted['github_download'](token), sys.argv[2])
+          if run != 49129317028:
+              sys.exit('Verified DEV build does not match the reviewed run.')
+          print('Verified exact DEV package and promotion receipt.')
+          PY
           repo="/repos/$GITHUB_REPOSITORY"
-          run="$(gh api "$repo/actions/workflows/windows.yml/runs?branch=DEV&event=push&head_sha=$PR_BASE&per_page=20" |
-            jq -r --arg base "$PR_BASE" '.workflow_runs | map(select(.head_sha == $base and .head_branch == "DEV" and .event == "push" and .conclusion == "success")) | first // empty | [.id, .run_attempt] | @tsv')"
-          if ! [[ "$run" =~ ^[0-9]+[[:space:]][0-9]+$ ]]; then
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          read -r run_id attempt <<< "$run"
-          jobs="$(gh api "$repo/actions/runs/$run_id/attempts/$attempt/jobs?per_page=50")"
-          jq -e 'any(.jobs[]; .name == "publish" and .conclusion == "success")' <<< "$jobs" >/dev/null
-          echo "ready=true" >> "$GITHUB_OUTPUT"
-
-      - name: Run Windows OTA unit and Rust widget checks without compiling Telegram
-        if: steps.first_zip.outputs.ready == 'false'
-        shell: pwsh
-        run: .\beygram\build\verify-ota-windows.ps1 -ComponentOnly
-
-      - name: Keep the full A-to-B gate pending until DEV is downloadable
-        if: steps.first_zip.outputs.ready == 'false'
-        shell: bash
-        run: |
-          echo "::error::Windows component verification passed. Full signed A-to-B was not run; retry this job after the first DEV ZIP is published."
-          exit 1
+          attempt="$(gh api "$repo/actions/runs/49129317028" --jq '.run_attempt')"
+          [[ "$attempt" =~ ^[1-9][0-9]*$ ]]
+          jobs="$(gh api "$repo/actions/runs/49129317028/attempts/$attempt/jobs?per_page=50")"
+          jq -e 'any(.jobs[]; .name == "prepare" and .conclusion == "success" and any(.steps[]; (.name == "Verify the exact dependency cache key was written" or .name == "Select the verified warm artifact identity") and .conclusion == "success"))' <<< "$jobs" >/dev/null
+          job="$(jq -er '.jobs[] | select(.name == "build" and .conclusion == "success" and any(.steps[]; .name == "Verify and unpack prepared dependencies before receiving credentials" and .conclusion == "success")) | .id' <<< "$jobs")"
+          [[ "$job" =~ ^[1-9][0-9]*$ ]]
+          digest="$(gh api --allow-escape-sequences "$repo/actions/jobs/$job/logs" | python -c '
+          import re, sys
+          text = re.sub(rb"\x1b\[[0-9;?]*[ -/]*[@-~]", b"", sys.stdin.buffer.read())
+          hits = set(re.findall(rb"^[0-9T:.\-]+Z[ \t]+DEPENDENCY_SHA256:[ \t]+([a-f0-9]{64})[ \t\r]*$", text, re.M))
+          if len(hits) != 1:
+              sys.exit("The trusted DEV restore did not attest exactly one dependency digest.")
+          print(hits.pop().decode("ascii"))
+          ')"
+          [[ "$digest" == "$DEPENDENCY_SHA256" ]]
+          echo 'ready=true' >> "$GITHUB_OUTPUT"
 
       - name: Reproduce and correct the exact static Qt DNS link before building the app
         if: steps.first_zip.outputs.ready == 'true'
@@ -578,6 +596,18 @@ jobs:
           }
           $evidence = Get-Content -Raw -LiteralPath $output | ConvertFrom-Json
           if ($evidence.result -cne 'activated' -or [long]$evidence.size_gib -ne 32 -or [long]$evidence.startup_headroom_bytes -lt 48318382080 -or $evidence.error_code) { throw 'Commit-headroom activation evidence invalid.' }
+
+      - name: Verify the measured workspace disk floor before compiling Telegram
+        if: steps.first_zip.outputs.ready == 'true'
+        shell: pwsh
+        timeout-minutes: 1
+        run: |
+          $disk = [IO.DriveInfo]::new([IO.Path]::GetPathRoot($env:GITHUB_WORKSPACE))
+          $free = $disk.AvailableFreeSpace
+          if (-not $disk.IsReady -or $disk.DriveType -ne [IO.DriveType]::Fixed -or $free -lt 70GB) {
+            throw 'The OTA work volume lacks the observed build footprint and reserve.'
+          }
+          Write-Host "BEYGRAM_OTA_DISK_BUDGET free_bytes=$free floor_bytes=75161927680"
 
       - name: Build and verify Windows bootstrap A (42) with a disposable trust pin
         id: ota_bootstrap
