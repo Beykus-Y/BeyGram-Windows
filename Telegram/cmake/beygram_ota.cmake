@@ -133,6 +133,13 @@ if(BEYGRAM_OTA_RELINK_PROFILE_PROBE)
     endif()
     # The pinned common options choose /DEBUG:NONE for an empty format.
     # Preserve /OPT:REF and the previous /DEBUG default of NOICF explicitly.
-    set_property(TARGET Telegram PROPERTY MSVC_DEBUG_INFORMATION_FORMAT "")
+    get_target_property(ota_previous_debug_format Telegram MSVC_DEBUG_INFORMATION_FORMAT)
+    if(NOT ota_previous_debug_format)
+        message(FATAL_ERROR "The relink comparison profile requires the pinned default debug format")
+    endif()
+    # Restrict the changed debug mode to Release. The generated Visual Studio
+    # project includes Debug and other configurations that must not change.
+    set_property(TARGET Telegram PROPERTY MSVC_DEBUG_INFORMATION_FORMAT
+        "$<$<NOT:$<CONFIG:Release>>:${ota_previous_debug_format}>")
     target_link_options(Telegram PRIVATE "$<$<CONFIG:Release>:/OPT:NOICF>")
 endif()

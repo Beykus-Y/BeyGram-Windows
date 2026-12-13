@@ -171,6 +171,20 @@ function Confirm-RelinkProfiles([string]$Configure) {
             $a.link_icf -cnotin @('', 'false') -or $b.link_icf -cne 'false' -or
             $a.link_ref -cne 'true' -or $b.link_ref -cne 'true' -or
             $a.project_without_debug_fields -cne $b.project_without_debug_fields) {
+        # Only pass/fail fields: never show the generated project, command,
+        # trust header, or any XML path/value from either build.
+        $evidence = [ordered]@{
+            compile_a_expected = ($a.compile_debug -ceq 'OldStyle');
+            compile_b_expected = ($b.compile_debug -cin @('', 'None'));
+            link_a_expected = ($a.link_debug -cin @('true','DebugFull'));
+            link_b_expected = ($b.link_debug -ceq 'false');
+            icf_a_expected = ($a.link_icf -cin @('', 'false'));
+            icf_b_expected = ($b.link_icf -ceq 'false');
+            ref_a_expected = ($a.link_ref -ceq 'true');
+            ref_b_expected = ($b.link_ref -ceq 'true');
+            same_normalized_project = ($a.project_without_debug_fields -ceq $b.project_without_debug_fields)
+        }
+        Write-Host ('BEYGRAM_OTA_RELINK_PROFILE_REJECTED ' + ($evidence | ConvertTo-Json -Compress))
         throw 'The generated profile did not preserve the full Telegram project outside the allowlisted debug fields and the previous NOICF default.'
     }
     if ($a.header -cnotmatch 'auto kBuild = 42LL;' -or
