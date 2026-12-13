@@ -56,3 +56,6 @@ try {
     $env:GITHUB_OUTPUT = $previousOutput
     if (Test-Path -LiteralPath $scratch) { Remove-Item -LiteralPath $scratch -Recurse -Force }
 }
+# The last child exit is intentionally nonzero. Publish success only after
+# all assertions and cleanup completed without throwing.
+exit 0
