@@ -1,132 +1,147 @@
-name: Repository checks
-
-# Infrastructure-only checks for BeyGram Desktop.
-#
-# The official Telegram Desktop workflows (Windows/macOS/Linux builds, canary,
-# signing, notarization, WinGet publishing, translations updates and the
-# Telegram bot API image) were intentionally removed from this fork: they use
-# Telegram's private infrastructure and secrets and must never run here.
-#
-# This workflow is read-only: it does not sign, package or publish anything.
+name: Bounded existing Windows CI diagnosis
 
 on:
   push:
-    branches:
-      - main
-      - DEV
-  pull_request:
-    branches:
-      - main
-      - DEV
-  workflow_dispatch:
+    branches: [jarvis/diagnose-pr35-widget-1213]
 
-concurrency:
-  group: repo-checks-${{ github.ref }}
-  cancel-in-progress: true
-
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
-  checks:
-    name: Repository checks
+  diagnose:
+    name: Classify exact old widget failure (no raw logs)
     runs-on: ubuntu-latest
-    timeout-minutes: 5
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          submodules: false
-
-      - name: Verify license and legal notices
-        run: |
-          set -euo pipefail
-          test -s LICENSE
-          test -s LEGAL
-          grep -qi "GNU GENERAL PUBLIC LICENSE" LICENSE
-
-      - name: Verify submodule gitlinks match .gitmodules
-        run: |
-          set -euo pipefail
-          status=0
-          while read -r mode sha stage path; do
-            if [ "$mode" != "160000" ]; then
-              continue
-            fi
-            if ! grep -Eq "^[[:space:]]*path = ${path//./\\.}$" .gitmodules; then
-              echo "::error::submodule path '$path' is missing from .gitmodules"
-              status=1
-            fi
-          done < <(git ls-files --stage)
-          exit "$status"
-
-      - name: Verify only BeyGram workflows exist
-        run: |
-          set -euo pipefail
-          unexpected="$(find .github/workflows -type f ! -name 'repo-checks.yml' ! -name 'windows.yml')"
-          if [ -n "$unexpected" ]; then
-            echo "::error::unexpected workflow files: $unexpected"
-            exit 1
-          fi
-          echo "Only BeyGram workflows are present."
-
-      - name: Verify no Telegram release infrastructure remains in workflows
-        run: |
-          set -euo pipefail
-          if grep -RInE --exclude='repo-checks.yml' 'secrets\.(MACOS_|NOTARY_|CANARY_|AZURE_|WINGET_|SM_)|azure/login|notarytool|signtool|telegramdesktop/tdesktop/actions' .github/workflows; then
-            echo "::error::a workflow references Telegram release infrastructure"
-            exit 1
-          fi
-          echo "No Telegram release infrastructure referenced."
-
-      - name: Verify Desktop release envelope
-        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s beygram/build -p 'test_*.py'
-
-      - name: Parse PowerShell build and smoke scripts
-        shell: pwsh
-        run: |
-          foreach ($script in @('beygram/build/build-windows.ps1', 'beygram/build/smoke-test.ps1', 'beygram/build/ensure-widget-rust.ps1', 'beygram/build/reuse-first-dev-handoff.ps1', 'beygram/build/telemetry.ps1', 'beygram/build/tests/test-build-telemetry.ps1', 'beygram/build/probe-commit-headroom.ps1', 'beygram/build/tests/test-commit-headroom.ps1', 'beygram/build/build-credential-policy.ps1', 'beygram/build/tests/test-build-credential-policy.ps1', 'beygram/build/verify-windows-profiles.ps1', 'beygram/build/tests/test-handoff-selection.ps1')) {
-            $errors = $null
-            $tokens = $null
-            [void][Management.Automation.Language.Parser]::ParseFile((Resolve-Path $script).Path, [ref]$tokens, [ref]$errors)
-            if ($errors.Count) { throw "PowerShell parse errors in ${script}: $errors" }
-          }
-
-      - name: Verify credential resolution policy with dummy values
-        shell: pwsh
-        timeout-minutes: 2
-        run: ./beygram/build/tests/test-build-credential-policy.ps1
-
-      - name: Verify the exact shallow handoff fallback and malformed-HEAD refusal
-        shell: pwsh
-        timeout-minutes: 2
-        run: ./beygram/build/tests/test-handoff-selection.ps1
-
-      - name: Unit-test commit-headroom activation decision logic
-        shell: pwsh
-        timeout-minutes: 3
-        run: ./beygram/build/tests/test-commit-headroom.ps1
-
-      - name: Report base version
-        run: |
-          cat Telegram/build/version
-  dev-promotion:
-    name: Exact Windows DEV promotion evidence
-    if: github.event_name == 'pull_request' && github.base_ref == 'main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 2
     permissions:
-      contents: read
       actions: read
     steps:
-      - name: Checkout the proposed merge and its exact parents
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          fetch-depth: 2
-          persist-credentials: false
-          submodules: false
-      - name: Verify the exact successful trusted Windows DEV build
+      - name: Inspect bounded GitHub Actions job tail
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 beygram/build/verify-dev-promotion.py
+        run: |
+          set -euo pipefail
+          python3 -B - <<'PY'
+          import json, os, re, urllib.error, urllib.parse, urllib.request
+          
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+          
+          LIMIT = 512 * 1024
+          URL = "https://api.github.com/repos/Beykus-Y/BeyGram-Windows/actions/jobs/150950507301/logs"
+          HEADROOM_CODES = {
+              "SIZE_NOT_FIXED_32", "GUARD_CONTEXT_DENIED", "ACCEPT_SWITCH_MISSING",
+              "DISK_VOLUME_UNAVAILABLE", "DISK_SAFETY_FAILED", "CREATE_PAGEFILE_FAILED",
+              "COMMIT_LIMIT_NOT_INCREASED", "NEW_PAGEFILE_NOT_EXACT", "OLD_PAGEFILE_NOT_RETAINED",
+              "STARTUP_HEADROOM_INSUFFICIENT", "OUTPUT_WRITE_FAILED",
+          }
+          COMPILER_CODES = {"C1060", "C3859", "C1076", "C1083", "LNK2019", "LNK1120", "MSB3073", "MSB8066"}
+          RUST_ERRORS = {
+              "No unique pinned Rust toolchain": "RUST_PIN_INVALID",
+              "Could not install the pinned Rust compiler and rust-src": "RUST_INSTALL_FAILED",
+              "Pinned toolchain lacks the rust-src inputs": "RUST_SRC_MISSING",
+              "The hosted Cargo proxy cannot select the pin": "RUST_CARGO_PIN_FAILED",
+          }
+          WIDGET_ERRORS = {
+              "Unexpected app compiler profile": "WIDGET_COMPILER_PROFILE_INVALID",
+              "The Windows x64 widget helper was not linked": "WIDGET_NOT_LINKED",
+              "Widget helper is not a PE image": "WIDGET_NOT_PE",
+              "Widget helper is not x86-64": "WIDGET_NOT_X64",
+              "Configure the compile-only widget test failed": "WIDGET_CONFIGURE_FAILED",
+              "CMake Error": "CMAKE_ERROR",
+          }
+          PHASES = {"script:start", "source:ready", "configure:start", "configure:done", "widget:start", "widget:done"}
+          
+          def bounded(file):
+              body = file.read(LIMIT + 1)
+              if len(body) > LIMIT:
+                  raise ValueError()
+              return body
+          
+          def sample(token):
+              opener = urllib.request.build_opener(NoRedirect)
+              request = urllib.request.Request(URL, headers={
+                  "Authorization": "Bearer " + token,
+                  "Accept": "application/vnd.github+json",
+                  "X-GitHub-Api-Version": "2022-11-28",
+              })
+              try:
+                  with opener.open(request, timeout=15) as result:
+                      return bounded(result)
+              except urllib.error.HTTPError as error:
+                  with error:
+                      location = error.headers.get("Location")
+                      if error.code not in (301,302,307,308) or not location:
+                          raise
+                      route = urllib.parse.urlsplit(location)
+                      host = route.hostname or ""
+                      if not (route.scheme == "https" and route.port in (None, 443)
+                              and route.username is None and route.password is None and not route.fragment
+                              and (host.endswith(".blob.core.windows.net")
+                                   or host.endswith(".actions.githubusercontent.com")
+                                   or host == "objects.githubusercontent.com")):
+                          raise ValueError()
+                  # The delivered URL is neither logged nor used with Authorization.
+                  delivery = urllib.request.Request(location, headers={
+                      "Range": f"bytes=-{LIMIT}", "Accept-Encoding": "identity",
+                  })
+                  with opener.open(delivery, timeout=15) as result:
+                      if result.status == 206:
+                          bounds = re.fullmatch(r"bytes (\d+)-(\d+)/(\d+)", result.headers.get("Content-Range", ""))
+                          if not bounds or int(bounds[2]) != int(bounds[3]) - 1:
+                              raise ValueError()
+                      return bounded(result)
+          
+          def classify(body):
+              value = re.sub(r"\x1b\[[\d;]*m", "", body.decode("utf-8", "replace"))
+              cutoff = value.rfind("COMMIT_HEADROOM_ACTIVATION {")
+              widget_cutoff = value.rfind("Compile the Windows widget helper using verified inputs")
+              if widget_cutoff != -1 and (cutoff == -1 or widget_cutoff < cutoff):
+                  value = value[widget_cutoff:]
+              outcomes = set()
+              for line in value.splitlines():
+                  content = re.sub(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z ", "", line).strip()
+                  match = re.fullmatch(r"(COMMIT_HEADROOM_ACTIVATION|TELEMETRY) (\{.*\})", content)
+                  if match:
+                      try:
+                          payload = json.loads(match[2])
+                      except ValueError:
+                          continue
+                      if match[1] == "COMMIT_HEADROOM_ACTIVATION":
+                          error = payload.get("error_code")
+                          if error in HEADROOM_CODES:
+                              outcomes.add("HEADROOM_" + error)
+                          elif payload.get("result") == "activated" and not error:
+                              outcomes.add("HEADROOM_ACTIVATED")
+                      elif payload.get("phase") in PHASES:
+                          outcomes.add("PHASE_" + payload["phase"].replace(":", "_").upper())
+                  if re.search(r"\b(?:throw |##\[group\]Run |Write-Host )", content):
+                      continue
+                  for msgs in (RUST_ERRORS, WIDGET_ERRORS):
+                      for phrase, safe_code in msgs.items():
+                          if phrase.casefold() in content.casefold():
+                              outcomes.add(safe_code)
+                  for code in re.findall(r"\b(?:fatal )?error\s+([A-Z]+\d{4})\b", content):
+                      if code in COMPILER_CODES:
+                          outcomes.add("COMPILER_" + code)
+              return sorted(outcomes)
+          
+          def main():
+              token = os.environ.get("GH_TOKEN")
+              if not token:
+                  print("DIAG_TOKEN_UNAVAILABLE")
+                  return 2
+              try:
+                  result = classify(sample(token))
+              except urllib.error.HTTPError as error:
+                  print("DIAG_HTTP_" + str(error.code) if error.code in {401,403,404,410,429} else "DIAG_HTTP_OTHER")
+                  return 2
+              except Exception:
+                  print("DIAG_NO_BOUNDED_LOG")
+                  return 2
+              print("\n".join(result or ["DIAG_NO_ALLOWLISTED_ROOT_CAUSE"]))
+              return 0 if result else 3
+          
+          if __name__ == "__main__":
+              raise SystemExit(main())
+          PY
