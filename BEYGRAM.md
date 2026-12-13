@@ -23,6 +23,11 @@ portable package name). `AppVersion` and `AppVersionStr` stay the upstream
 values because they are sent to the server and used by local settings
 compatibility checks. Technical diagnostics (`log.txt`) print both.
 
+## Design
+
+The chat chrome, including its scope and validation steps, is documented in
+[docs/beygram-chat-chrome.md](docs/beygram-chat-chrome.md).
+
 ## Branches
 
 | Branch | Purpose |

@@ -48,6 +48,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "support/support_helper.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/boxes/report_box_graphics.h" // Ui::ReportReason
+#include "ui/chat/beygram_chat_chrome.h"
 #include "ui/controls/button_context_menu.h"
 #include "ui/controls/userpic_button.h"
 #include "ui/effects/radial_animation.h"
@@ -542,7 +543,23 @@ void TopBarWidget::paintEvent(QPaintEvent *e) {
 		: -st::topBarHeight;
 	const auto slidingTop = std::max(selectedButtonsTop, searchFieldTop);
 
-	p.fillRect(QRect(0, 0, width(), st::topBarHeight), st::topBarBg);
+	const auto area = QRect(0, 0, width(), st::topBarHeight);
+	using Section = Dialogs::EntryState::Section;
+	const auto section = _activeChat.section;
+	const auto brandChrome = _activeChat.key && (
+		section == Section::History
+		|| section == Section::Replies
+		|| section == Section::SavedSublist
+		|| section == Section::Scheduled);
+	if (brandChrome && slidingTop == -st::topBarHeight) {
+		Ui::BeyGram::PaintChatHeaderChrome(
+			p,
+			area,
+			st::topBarBg->c,
+			st::topBarArrowPadding.bottom());
+	} else {
+		p.fillRect(area, st::topBarBg);
+	}
 	if (slidingTop < 0) {
 		p.translate(0, slidingTop + st::topBarHeight);
 		paintTopBar(p);

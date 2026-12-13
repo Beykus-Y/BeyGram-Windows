@@ -26,6 +26,14 @@ msgPadding: margins(11px, 8px, 11px, 8px);
 msgTagBadgePadding: margins(5px, -1px, 5px, 0px);
 msgTagBadgeBoostSkip: 2px;
 
+beygramChromeAccentWidth: 96px;
+beygramChromeAccentHeight: 2px;
+beygramChromeAccentInset: 4px;
+beygramChromeAccentAuraLayers: 3;
+beygramChromeAccentAuraStep: 3px;
+beygramChromeAccentAuraOpacityLight: 0.09;
+beygramChromeAccentAuraOpacityDark: 0.14;
+
 tagInfoIcon: icon {{ "chat/large_user_tag-48x48", windowFgActive }};
 tagInfoIconPadding: margins(8px, 8px, 8px, 8px);
 tagInfoPreviewHeight: 80px;

@@ -113,6 +113,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "support/support_common.h"
 #include "support/support_helper.h"
 #include "ui/boxes/confirm_box.h"
+#include "ui/chat/beygram_chat_chrome.h"
 #include "ui/chat/choose_send_as.h"
 #include "ui/controls/compose_ai_button_factory.h"
 #include "ui/controls/emoji_button.h"
@@ -1197,6 +1198,7 @@ ComposeControls::ComposeControls(
 : _st(descriptor.stOverride
 	? *descriptor.stOverride
 	: st::defaultComposeControls)
+, _brandChrome(descriptor.brandChrome)
 , _features(descriptor.features)
 , _parent(parent)
 , _panelsParent(descriptor.panelsParent
@@ -5878,12 +5880,19 @@ void ComposeControls::updateAttachBotsMenu() {
 }
 
 void ComposeControls::paintBackground(QPainter &p, QRect full, QRect clip) {
+	const auto background = _st.bg->c;
+	const auto brush = [&] {
+		return _brandChrome
+			? QBrush(Ui::BeyGram::ChromeGradient(full, false, background))
+			: QBrush(background);
+	};
 	if (_backgroundRect) {
-		auto hq = PainterHighQualityEnabler(p);
-		p.setBrush(_st.bg);
+		const auto hq = PainterHighQualityEnabler(p);
 		p.setPen(Qt::NoPen);
 		const auto r = _st.radius;
 		if (_commentsShown && !_commentsShown->isHidden()) {
+			// This is a separate button, not part of the chat input surface.
+			p.setBrush(background);
 			p.drawRoundedRect(_commentsShown->geometry(), r, r);
 			full.setLeft(full.left()
 				+ _commentsShown->width()
@@ -5894,9 +5903,18 @@ void ComposeControls::paintBackground(QPainter &p, QRect full, QRect clip) {
 				- _starsReaction->width()
 				- _st.starsSkip);
 		}
-		p.drawRoundedRect(full, _st.radius, _st.radius);
+		p.setBrush(brush());
+		p.drawRoundedRect(full, r, r);
 	} else {
-		p.fillRect(clip, _st.bg);
+		p.fillRect(clip, brush());
+	}
+	if (_brandChrome) {
+		Ui::BeyGram::PaintChromeAccent(
+			p,
+			full,
+			false,
+			background,
+			_backgroundRect ? _st.radius : 0);
 	}
 }
 
