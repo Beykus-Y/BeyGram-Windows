@@ -29,8 +29,8 @@ tokens (`beygramChromeAccent*` in `ui/chat/chat.style`).
 * The light or dark accent is chosen from the lightness of each surface's
   existing background, so a theme change is picked up at paint time.
 * The composer accent is enabled only for chat sections, where the dialog
-  header and the field form one pair. The stories reply field and the settings
-  shortcut composer keep their existing background.
+  header and the field form one pair. The welcome-message editor, stories
+  reply field and settings shortcut composer keep their existing background.
 * The wash keeps the original background alpha; wallpaper and rounded
   composer modes keep their current shape.
 * Accent geometry is centered, shrinks on narrow windows, and uses style
@@ -45,22 +45,19 @@ tokens (`beygramChromeAccent*` in `ui/chat/chat.style`).
   surface stays above 3:1 and text contrast stays above 12:1. The wash is
   limited so the surface keeps its quiet, low-chroma character.
 
-## Verification status
+## Verification boundary
 
-Only a static token, contrast, painter-state, clip and geometry check was run
-locally (`python3 tools/beygram/check_chat_chrome.py`). It verifies that the
-aura is clipped to the rounded surface and that the painter state is saved
-before the clip and restored afterwards. No Qt or Windows build was run, no
-application was launched, and no visual state was verified. The repository CI
-was not polled.
+The focused token, contrast, integration and offscreen Qt painter checks
+are described below. They do not prove the integrated Windows UI, keyboard
+interaction or appearance with a custom theme. Those require the full app.
 
 ## Future Windows verification
 
 1. Build a Debug tree from the PR head with the repository's normal Windows
    prerequisites: run the build-reservation wait, then
    `cmake --build out --config Debug --target Telegram`.
-2. Launch `out\Debug\Telegram.exe` with a test account and confirm the
-   transport profile and credentials are untouched.
+2. Launch `out\Debug\BeyGram.exe` with a disposable profile. Use only a
+   separately authorized QA account for states that need a login.
 3. Check light theme, dark theme and one custom cloud theme.
 4. Check window widths around 380, 800 and 1440 logical pixels and interface
    scales of 100%, 150% and 200%.
