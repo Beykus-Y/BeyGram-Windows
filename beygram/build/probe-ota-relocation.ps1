@@ -45,23 +45,83 @@ function Invoke-PinnedBuild([string[]]$Commands) {
     if ($result.ExitCode -ne 0) { throw 'Pinned OTA relocation compile/link failed.' }
 }
 
+function Build-SelectedTelegramObject([string]$Configure) {
+    # Install only the generated header prerequisites used by the real
+    # Telegram forced include. Do not build the Telegram target or an exe.
+    Invoke-PinnedBuild @($Configure,
+        ('"{0}" --build "{1}" --config Release --target td_scheme_scheme lib_ui_palette lib_ui_styles td_ui_styles td_lang_lang --parallel 1' -f $cmake, $out))
+    $projectPath = Join-Path $out 'Telegram\Telegram.vcxproj'
+    [xml]$project = Get-Content -LiteralPath $projectPath -Raw
+    $sourceMatches = @($project.SelectNodes("//*[local-name()='ClCompile'][@Include]") | Where-Object {
+        $_.GetAttribute('Include') -cmatch '[\\/]core[\\/]beygram_ota_contract[.]cpp$'
+    })
+    if ($sourceMatches.Count -ne 1) { throw 'No unique manifest-verifier compile item in Telegram.vcxproj.' }
+    $sourceItem = $sourceMatches[0].GetAttribute('Include')
+    $references = @($project.SelectNodes("//*[local-name()='ProjectReference'][@Include]")).Count
+    $sourceFiles = @($project.SelectNodes("//*[local-name()='ClCompile'][@Include]")).Count
+    $release = @($project.SelectNodes("//*[local-name()='ItemDefinitionGroup'][contains(@Condition, 'Release|x64')]/*[local-name()='ClCompile']"))
+    if ($release.Count -ne 1) { throw 'No unique Telegram MSVC Release/x64 compile profile.' }
+    $profile = $release[0].OuterXml
+    if ($profile -cnotmatch '<ForcedIncludeFiles>[^<]*stdafx[.]h' -or
+            $profile -cmatch '<PrecompiledHeader>(Use|Create)</PrecompiledHeader>' -or
+            $profile -cnotmatch '<ProcessorNumber>1</ProcessorNumber>') {
+        throw 'Selected source must use the actual hosted forced-include, no-PCH, /MP1 profile.'
+    }
+
+    $appIntermediate = Join-Path $out 'Telegram\Telegram.dir\Release'
+    $before = if (Test-Path -LiteralPath $appIntermediate) {
+        @(Get-ChildItem -LiteralPath $appIntermediate -Filter '*.obj' -Recurse -File).Count
+    } else { 0 }
+    if ($before -ne 0) { throw 'The Telegram selected-source pilot requires a clean app intermediate tree.' }
+    # Microsoft's single-file VC target: exact project item identity and
+    # BuildProjectReferences=false; prove only one app object appeared.
+    Invoke-PinnedBuild @(('MSBuild.exe "{0}" /m:1 /nologo /t:ClCompile /p:Configuration=Release /p:Platform=x64 /p:BuildProjectReferences=false /p:SelectedFiles="{1}"' -f $projectPath, $sourceItem))
+    $objects = @(Get-ChildItem -LiteralPath $appIntermediate -Filter '*.obj' -Recurse -File)
+    if ($objects.Count -ne 1 -or $objects[0].Name -cne 'beygram_ota_contract.obj' -or
+            $objects[0].Length -le 0 -or $objects[0].Length -gt $objectLimit) {
+        throw 'The exact selected app object was missing, non-exclusive, or exceeded the 8 MiB pilot cap.'
+    }
+    $pdbs = @(Get-ChildItem -LiteralPath $appIntermediate -Filter '*.pdb' -Recurse -File)
+    $pdbBytes = [long]0
+    foreach ($pdb in $pdbs) { $pdbBytes += [long]$pdb.Length }
+    $objectText = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($objects[0].FullName))
+    $absolutePdbString = $objectText -match '(?i)[a-z]:[\\/][^\x00-\x20]{1,250}[.]pdb(?:\x00|$)'
+    $mode = $release[0].SelectSingleNode("*[local-name()='DebugInformationFormat']")
+    $debugFormat = if ($mode -and $mode.InnerText -cin @('ProgramDatabase', 'EditAndContinue', 'OldStyle', 'None')) {
+        $mode.InnerText
+    } else { 'not_explicit' }
+    $readLogs = @(Get-ChildItem -LiteralPath $appIntermediate -Recurse -Filter 'CL.read.*.tlog' -File)
+    $readTrace = @($readLogs | ForEach-Object { Get-Content -LiteralPath $_.FullName })
+    if ($readTrace -match '(?i)[\\/]beygram_ota_config[.]h$') {
+        throw 'The selected key-free app source unexpectedly consumed the trust-pin header.'
+    }
+    $meta = [ordered]@{
+        schema = 1; target = 'Telegram'; configuration = 'Release_x64';
+        source = 'beygram_ota_contract.cpp'; object_bytes = $objects[0].Length;
+        project_compile_items = $sourceFiles; project_references = $references;
+        generated_scheme_read = [bool]($readTrace -match '(?i)[\\/]scheme[.]h$');
+        generated_palette_read = [bool]($readTrace -match '(?i)[\\/]palette[.]h$');
+        generated_basic_style_read = [bool]($readTrace -match '(?i)[\\/]style_basic[.]h$');
+        tracking_available = ($readLogs.Count -gt 0);
+        compiler_debug_format = $debugFormat; compiler_pdb_count = $pdbs.Count;
+        compiler_pdb_bytes = $pdbBytes; object_absolute_pdb_string_detected = $absolutePdbString
+    }
+    Write-Host ('BEYGRAM_OTA_APP_OBJECT_BOUNDARY ' + ($meta | ConvertTo-Json -Compress))
+    return $objects[0]
+}
+
 try {
     $configure = 'cd /d "{0}\Telegram" && call configure.bat x64 -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON -D TDESKTOP_API_TEST=ON -D TDESKTOP_BUILD_UPDATE_TESTS=ON -D BEYGRAM_OTA_RELOCATION_PROBE=ON -DBEYGRAM_LIMIT_MSVC_PROCESSES=ON' -f $repo
     if ($Mode -eq 'Donor') {
         # The donor has no pin, no signing key and no package.
         $configure += ' -D BEYGRAM_OTA_BUILD=0 -D BEYGRAM_OTA_CHANNEL= -D BEYGRAM_OTA_VERSION= -D BEYGRAM_OTA_PUBLIC_KEY_FILE= -D BEYGRAM_OTA_RELOCATION_OBJECT= || exit /b 1'
-        Invoke-PinnedBuild @($configure, ('"{0}" --build "{1}" --config Release --target beygram_ota_relocation_donor --parallel 1' -f $cmake, $out))
-        $found = @(Get-ChildItem -LiteralPath $out -Filter beygram_ota_contract.obj -Recurse -File |
-            Where-Object { $_.DirectoryName -cmatch '[\\/]beygram_ota_relocation_donor[.]dir[\\/]Release(?:[\\/]|$)' })
-        if ($found.Count -ne 1 -or $found[0].Length -le 0 -or $found[0].Length -gt $objectLimit) {
-            throw 'The exact key-free object was missing or exceeded the 8 MiB pilot cap.'
-        }
+        $found = Build-SelectedTelegramObject -Configure $configure
         New-Item -ItemType Directory -Path $Bundle | Out-Null
-        Copy-Item -LiteralPath $found[0].FullName -Destination $object
+        Copy-Item -LiteralPath $found.FullName -Destination $object
         $hash = (Get-FileHash -LiteralPath $object -Algorithm SHA256).Hash
         "object_sha256=$hash" >> $env:GITHUB_OUTPUT
-        "object_size=$($found[0].Length)" >> $env:GITHUB_OUTPUT
-        Write-Output "BEYGRAM_OTA_RELOCATION_DONOR bytes=$($found[0].Length) sha256=$hash source=$env:BEYGRAM_EXACT_SOURCE"
+        "object_size=$($found.Length)" >> $env:GITHUB_OUTPUT
+        Write-Output "BEYGRAM_OTA_RELOCATION_DONOR bytes=$($found.Length) sha256=$hash source=$env:BEYGRAM_EXACT_SOURCE"
         return
     }
 

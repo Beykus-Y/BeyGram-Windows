@@ -309,7 +309,7 @@ jobs:
           echo "Verified the read-only dependency receipt from DEV run $run_id, attempt $attempt."
 
   ota-relocation-donor:
-    name: Windows OTA key-free object relocation donor (pilot)
+    name: Windows OTA actual Telegram object donor (pilot)
     needs: ota-handoff
     outputs:
       object_sha256: ${{ steps.donor.outputs.object_sha256 }}
@@ -350,7 +350,7 @@ jobs:
           Remove-Item -LiteralPath $zip -Force
           .\beygram\build\ensure-widget-rust.ps1
 
-      - name: Compile the real OTA manifest verifier without a trust pin
+      - name: Compile only the selected real Telegram manifest verifier without a trust pin
         id: donor
         shell: pwsh
         run: .\beygram\build\probe-ota-relocation.ps1 -Mode Donor -Bundle (Join-Path $env:RUNNER_TEMP 'ota-donor-object')
