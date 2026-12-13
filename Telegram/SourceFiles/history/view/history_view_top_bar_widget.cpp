@@ -551,12 +551,12 @@ void TopBarWidget::paintEvent(QPaintEvent *e) {
 		|| section == Section::Replies
 		|| section == Section::SavedSublist
 		|| section == Section::Scheduled);
-	if (brandChrome) {
-		const auto background = st::topBarBg->c;
-		p.fillRect(
+	if (brandChrome && slidingTop == -st::topBarHeight) {
+		Ui::BeyGram::PaintChatHeaderChrome(
+			p,
 			area,
-			QBrush(Ui::BeyGram::ChromeGradient(area, true, background)));
-		Ui::BeyGram::PaintChromeAccent(p, area, true, background);
+			st::topBarBg->c,
+			st::topBarArrowPadding.bottom());
 	} else {
 		p.fillRect(area, st::topBarBg);
 	}

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build the real chat painter with distro Qt 6 Gui, without a desktop build."""
 import os
+import re
 from pathlib import Path
 import shlex
 import subprocess
@@ -19,6 +20,33 @@ TOKENS = (
 )
 
 
+def header_fixture_tokens():
+    source = ROOT / "Telegram/SourceFiles"
+    info = (source / "info/info.style").read_text(encoding="utf-8")
+    chat = (source / "ui/chat/chat.style").read_text(encoding="utf-8")
+    palette = (ROOT / "Telegram/lib_ui/ui/colors.palette").read_text(encoding="utf-8")
+    definitions = dict(re.findall(r"^(\w+):\s*([#\w]+);", palette, re.M))
+    definitions.update(dict(re.findall(r"^(historyStatus\w+):\s*(\w+);", chat, re.M)))
+
+    def rgb(name):
+        for _ in range(10):
+            name = definitions[name]
+            if re.fullmatch(r"#[a-fA-F0-9]{6}", name):
+                return "0x" + name[1:]
+        raise ValueError(f"unresolved color: {name}")
+
+    height = re.search(r"^topBarHeight: (\d+)px;", info, re.M)[1]
+    padding = re.search(r"^topBarArrowPadding: margins\([^\n]*?, (\d+)px\);", info, re.M)[1]
+    return {
+        "TopBarHeight": height,
+        "StatusBottomPadding": padding,
+        "TopBarBackground": rgb("topBarBg"),
+        "StatusIdle": rgb("historyStatusFg"),
+        "StatusActive": rgb("historyStatusFgActive"),
+        "StatusTyping": rgb("historyStatusFgTyping"),
+    }
+
+
 def main():
     qt_flags = shlex.split(
         subprocess.check_output(["pkg-config", "--cflags", "--libs", "Qt6Gui"], text=True)
@@ -35,6 +63,12 @@ def main():
             declarations.append(f"inline constexpr auto {name} = {rendered};")
         header.write_text(
             "#pragma once\nnamespace st {\n" + "\n".join(declarations) + "\n}\n",
+            encoding="utf-8",
+        )
+        (root / "header_fixture_tokens.h").write_text(
+            "#pragma once\nnamespace fixture {\n"
+            + "\n".join(f"inline constexpr int {key} = {value};" for key, value in header_fixture_tokens().items())
+            + "\n}\n",
             encoding="utf-8",
         )
         source_files = ROOT / "Telegram/SourceFiles"

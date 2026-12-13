@@ -100,6 +100,13 @@ def check_paint_integration():
         fail(f"unexpected branded top bar sections: {sections}")
     if "p.fillRect(area, st::topBarBg);" not in paint:
         fail("non-chat header must retain its original background")
+    if not re.search(
+        r"if \(brandChrome && slidingTop == -st::topBarHeight\) \{\s*"
+        r"Ui::BeyGram::PaintChatHeaderChrome\(\s*p,\s*area,\s*st::topBarBg->c,\s*"
+        r"st::topBarArrowPadding.bottom\(\)\);",
+        paint,
+    ) or "- st::topBarArrowPadding.bottom() - st::dialogsTextFont->height;" not in top_bar:
+        fail("header chrome must protect the live status row and stay off during sliding")
     if "_backgroundRect ? _st.radius : 0" not in code:
         fail("composer accent must respect the actual rounded/flat surface")
 
@@ -224,7 +231,7 @@ def main():
     print(f"accent dark:  #{dark[0]:02X}{dark[1]:02X}{dark[2]:02X} "
           f"on wash #{dark_surface[0]:02X}{dark_surface[1]:02X}{dark_surface[2]:02X} "
           f"contrast {contrast(dark, dark_surface):.2f}:1")
-    print(f"text contrast: light {contrast((0, 0, 0), light_surface):.2f}:1, "
+    print(f"ideal black/white contrast (not status text): light {contrast((0, 0, 0), light_surface):.2f}:1, "
           f"dark {contrast((255, 255, 255), dark_surface):.2f}:1")
     print(f"aura reach: {aura_reach:.0f}dp past a {inset:.0f}dp inset, "
           "clipped to the rounded surface")

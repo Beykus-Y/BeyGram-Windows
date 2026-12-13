@@ -88,6 +88,35 @@ QLinearGradient ChromeGradient(
 	return gradient;
 }
 
+void PaintChatHeaderChrome(
+		QPainter &p,
+		const QRect &area,
+		const QColor &background,
+		int statusBottomPadding) {
+	if (area.isEmpty()) {
+		return;
+	}
+	// Keep the full status row and a one-style-pixel guard on the
+	// original background, independent of status color or chat width.
+	const auto stripHeight = std::clamp(statusBottomPadding - 1, 0, area.height());
+	const auto plainHeight = area.height() - stripHeight;
+	const auto plain = QRect(area.topLeft(), QSize(area.width(), plainHeight));
+	p.fillRect(plain, background);
+	if (!stripHeight) {
+		return;
+	}
+	const auto strip = QRect(
+		area.x(),
+		area.y() + plainHeight,
+		area.width(),
+		stripHeight);
+	p.fillRect(strip, QBrush(ChromeGradient(strip, true, background)));
+	p.save();
+	p.setClipRect(strip, Qt::IntersectClip);
+	PaintChromeAccent(p, area, true, background);
+	p.restore();
+}
+
 void PaintChromeAccent(
 		QPainter &p,
 		const QRect &area,

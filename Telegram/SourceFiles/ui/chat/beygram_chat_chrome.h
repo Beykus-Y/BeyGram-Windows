@@ -53,6 +53,11 @@ struct AccentGeometry {
 	const QRect &area,
 	bool atBottom,
 	const QColor &background);
+void PaintChatHeaderChrome(
+	QPainter &p,
+	const QRect &area,
+	const QColor &background,
+	int statusBottomPadding);
 void PaintChromeAccent(
 	QPainter &p,
 	const QRect &area,

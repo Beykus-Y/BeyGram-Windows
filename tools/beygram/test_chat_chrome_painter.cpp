@@ -1,5 +1,6 @@
 // An offscreen contract for the actual BeyGram helper, not the full chat UI.
 #include "ui/chat/beygram_chat_chrome.h"
+#include "header_fixture_tokens.h"
 
 #include <QtCore/QtGlobal>
 #include <QtGui/QImage>
@@ -8,6 +9,7 @@
 
 #include <cmath>
 #include <cstdlib>
+#include <iomanip>
 #include <iostream>
 
 namespace {
@@ -15,6 +17,7 @@ namespace {
 using Ui::BeyGram::ChromeAccent;
 using Ui::BeyGram::ChromeGradient;
 using Ui::BeyGram::ChromeTint;
+using Ui::BeyGram::PaintChatHeaderChrome;
 using Ui::BeyGram::PaintChromeAccent;
 
 void require(bool condition, const char *description) {
@@ -75,6 +78,65 @@ void testSurface(qreal scale, bool atBottom, QColor background) {
 		"gradient ends on expected edge");
 }
 
+double luminance(QColor color) {
+	const auto linear = [](double value) {
+		return (value <= .04045) ? (value / 12.92) : std::pow((value + .055) / 1.055, 2.4);
+	};
+	return .2126 * linear(color.redF())
+		+ .7152 * linear(color.greenF())
+		+ .0722 * linear(color.blueF());
+}
+
+double contrast(QColor foreground, QColor background) {
+	const auto fg = luminance(foreground);
+	const auto bg = luminance(background);
+	return (std::max(fg, bg) + .05) / (std::min(fg, bg) + .05);
+}
+
+void testHeaderStatusContrast(qreal scale) {
+	auto before = canvas(scale);
+	auto after = canvas(scale);
+	const auto area = QRect(30, 20, 180, fixture::TopBarHeight);
+	const auto base = QColor::fromRgb(fixture::TopBarBackground);
+	{
+		auto p = QPainter(&before);
+		p.fillRect(area, QBrush(ChromeGradient(area, true, base)));
+	}
+	{
+		auto p = QPainter(&after);
+		PaintChatHeaderChrome(p, area, base, fixture::StatusBottomPadding);
+	}
+	const auto statusBottom = area.bottom() + 1 - fixture::StatusBottomPadding;
+	// Includes every physical row above the true status-line bottom,
+	// not just one font size or an ideal sample at the flat edge.
+	const auto top = int(std::ceil(area.top() * scale));
+	const auto end = int(std::ceil(statusBottom * scale));
+	const auto firstX = int(std::ceil(area.left() * scale));
+	const auto endX = int(std::floor((area.right() + 1) * scale));
+	for (const auto rgb : { fixture::StatusIdle, fixture::StatusActive, fixture::StatusTyping }) {
+		const auto foreground = QColor::fromRgb(rgb);
+		const auto baseline = contrast(foreground, base);
+		auto oldWorst = baseline;
+		auto worst = baseline;
+		for (auto y = top; y != end; ++y) {
+			for (auto x = firstX; x != endX; ++x) {
+				const auto pixel = after.pixelColor(x, y);
+				require(pixel == base, "header status, title and icons retain base pixels");
+				oldWorst = std::min(oldWorst, contrast(foreground, before.pixelColor(x, y)));
+				worst = std::min(worst, contrast(foreground, pixel));
+			}
+		}
+		require(oldWorst + .03 < baseline, "old full-height wash must demonstrate the status regression");
+		require(std::abs(worst - baseline) < .001, "pinned status foreground retains upstream contrast");
+		std::cout << std::fixed << std::setprecision(2) << "status contrast at " << scale
+			<< "x: old " << oldWorst << " restored " << worst << '\n';
+	}
+	require(sample(after, area.center().x(), area.bottom() - 4.5) == ChromeAccent(base),
+		"header still paints the jade line below the protected region");
+	require(sample(after, area.left() + 10, area.bottom() - .5) != base,
+		"header still paints a wash at the decorative edge outside the status row");
+}
+
 void testSmallAndTranslucent() {
 	auto image = canvas(1.);
 	auto p = QPainter(&image);
@@ -94,6 +156,7 @@ void testSmallAndTranslucent() {
 int main() {
 	auto count = 0;
 	for (const auto scale : { 1., 1.5, 2. }) {
+		testHeaderStatusContrast(scale);
 		for (const auto atBottom : { false, true }) {
 			for (const auto &background : { QColor(255, 255, 255), QColor(23, 33, 43) }) {
 				testSurface(scale, atBottom, background);

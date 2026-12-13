@@ -11,16 +11,17 @@ layout constant moves.
 | --- | --- |
 | Accent, light surface | `#2A7F76` |
 | Accent, dark surface | `#56C0B5` |
-| Surface wash, light | 7% accent over the existing surface |
-| Surface wash, dark | 12% accent over the existing surface |
+| Decorative wash, light | 7% accent over the existing surface |
+| Decorative wash, dark | 12% accent over the existing surface |
 | Accent line | 96 x 2 dp, centered, both ends rounded |
 | Accent inset | 4 dp from the inner edge of the surface |
 | Aura | 3 layers, 3 dp step, 9% light / 14% dark total opacity, clipped to the surface |
 
 The accent line sits at the bottom of the dialog header and at the top of the
-composer. The header wash is strongest at the header's bottom edge; the
-composer wash is strongest at its top edge, so the two surfaces frame the
-message list with the same quiet jade thread. Both surfaces use the same
+composer. The header wash and aura stay below the status row and a guard
+pixel; while search or selection moves that row, the header uses the upstream
+background. The composer wash is strongest at its top edge, so the two
+surfaces frame the message list with the same quiet jade thread. Both surfaces use the same
 helper (`Ui::BeyGram` in `ui/chat/beygram_chat_chrome`) and the same style
 tokens (`beygramChromeAccent*` in `ui/chat/chat.style`).
 
@@ -41,9 +42,10 @@ tokens (`beygramChromeAccent*` in `ui/chat/chat.style`).
   the accent and restored afterwards, leaving the rest of the painter intact.
 * Text, icons and controls keep their existing colours and positions. The
   accent is decorative and is not part of the accessibility tree.
-* On the default light and dark palettes, contrast of the accent against its
-  surface stays above 3:1 and text contrast stays above 12:1. The wash is
-  limited so the surface keeps its quiet, low-chroma character.
+* The header keeps the existing colors and their background. The pinned
+  light palette's normal and active/typing status contrast remains at the
+  upstream baseline (about 2.85:1 and 3.78:1); this is not an accessibility
+  conformance claim. The wash no longer sits beneath this text.
 
 ## Verification boundary
 
@@ -77,11 +79,13 @@ interaction or appearance with a custom theme. Those require the full app.
 
 Run `python3 tools/beygram/check_chat_chrome.py` for the default token/contrast
 and call-site checks. Run `python3 tools/beygram/run_chat_chrome_painter_test.py`
-with a C++20 compiler, pkg-config and Qt 6 Gui for real offscreen pixels at
-1x, 1.5x and 2x. The fixture derives its test token declarations from
-`chat.style`. It compiles the real painter and verifies both orientations,
-default palette colors, clipping, transparent and narrow surfaces, gradient
-direction and preservation of the caller's paint state.
+with a C++20 compiler, pkg-config, Qt 6 Gui and the `Telegram/lib_ui`
+submodule checked out for real offscreen pixels at 1x, 1.5x and 2x. The
+fixture derives token declarations from the actual styles and pinned palette.
+It compiles the real painter and verifies both orientations, clipping,
+transparent and narrow surfaces, gradient direction, and painter state. It
+compares the old washed background with the preserved background at every
+sampled header status row using the real normal/active/typing colors.
 
 Jade is opt-in in the conversation, replies/saved sublists and scheduled
 messages. The welcome-message editor, stories and settings composers and
