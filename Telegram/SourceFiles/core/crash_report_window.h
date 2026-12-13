@@ -12,9 +12,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtWidgets/QTextEdit>
 #include <QtWidgets/QPushButton>
 #include <QtWidgets/QCheckBox>
-#include <QtNetwork/QNetworkReply>
-#include <QtNetwork/QHttpMultiPart>
-#include <QtNetwork/QNetworkAccessManager>
 
 namespace MTP {
 struct ProxyData;
@@ -90,102 +87,23 @@ private:
 
 };
 
-class LastCrashedWindow : public PreLaunchWindow {
-
+class LastCrashedWindow final : public PreLaunchWindow {
 public:
 	LastCrashedWindow(const QByteArray &crashdump, Fn<void()> launch);
 
-	rpl::producer<MTP::ProxyData> proxyChanges() const;
-
-	rpl::lifetime &lifetime() {
-		return _lifetime;
-	}
-
-	void saveReport();
-	void sendReport();
-
-	void networkSettings();
-	void processContinue();
-
-	void checkingFinished();
-	void sendingError(QNetworkReply::NetworkError e);
-	void sendingFinished();
-	void sendingProgress(qint64 uploaded, qint64 total);
-
-	void updateRetry();
-	void updateSkip();
-
 protected:
 	void closeEvent(QCloseEvent *e) override;
-	void resizeEvent(QResizeEvent *e) override;
 
 private:
-	void proxyUpdated();
-	QString minidumpFileName();
-	void updateControls();
+	void refreshReport();
 
-	void excludeReportUsername();
-
-	QString getReportField(const QLatin1String &name, const QLatin1String &prefix);
-	void addReportFieldPart(const QLatin1String &name, const QLatin1String &prefix, QHttpMultiPart *multipart);
-
-	QByteArray _dumpraw;
-
-	PreLaunchLabel _label, _pleaseSendReport, _yourReportName, _minidump;
+	QLabel _status;
 	PreLaunchLog _report;
-	PreLaunchButton _send, _sendSkip, _networkSettings, _continue, _showReport, _saveReport, _getApp;
 	PreLaunchCheckbox _includeUsername;
-
-	QString _minidumpName, _minidumpFull, _reportText;
-	QString _reportUsername, _reportTextNoUsername;
-	QByteArray getCrashReportRaw() const;
-
-	bool _reportShown, _reportSaved;
-
-	enum SendingState {
-		SendingNoReport,
-		SendingUpdateCheck,
-		SendingNone,
-		SendingTooOld,
-		SendingTooMany,
-		SendingUnofficial,
-		SendingProgress,
-		SendingUploading,
-		SendingFail,
-		SendingDone,
-	};
-	SendingState _sendingState;
-
-	PreLaunchLabel _updating;
-
-	QNetworkAccessManager _sendManager;
-	QNetworkReply *_checkReply = nullptr;
-	QNetworkReply *_sendReply = nullptr;
-
-	enum UpdatingState {
-		UpdatingNone,
-		UpdatingCheck,
-		UpdatingLatest,
-		UpdatingDownload,
-		UpdatingFail,
-		UpdatingReady
-	};
-	struct UpdaterData {
-		UpdaterData(QWidget *buttonParent);
-
-		PreLaunchButton check, skip;
-		UpdatingState state;
-		QString newVersionDownload;
-	};
-	const std::unique_ptr<UpdaterData> _updaterData;
-
-	void setUpdatingState(UpdatingState state, bool force = false);
-	void setDownloadProgress(qint64 ready, qint64 total);
-
+	PreLaunchButton _saveReport, _continue;
+	QString _reportWithUsername;
+	QString _usernameLine;
 	Fn<void()> _launch;
-	rpl::event_stream<MTP::ProxyData> _proxyChanges;
-	rpl::lifetime _lifetime;
-
 };
 
 class NetworkSettingsWindow : public PreLaunchWindow {

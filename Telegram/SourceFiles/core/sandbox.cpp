@@ -511,14 +511,7 @@ void Sandbox::singleInstanceChecked() {
 			return;
 		}
 		_lastCrashDump = crashdump;
-		auto window = new LastCrashedWindow(
-			_lastCrashDump,
-			[=] { launchApplication(); });
-		window->proxyChanges(
-		) | rpl::on_next([=](MTP::ProxyData &&proxy) {
-			_sandboxProxy = std::move(proxy);
-			refreshGlobalProxy();
-		}, window->lifetime());
+		new LastCrashedWindow(_lastCrashDump, [=] { launchApplication(); });
 	});
 }
 
