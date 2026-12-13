@@ -129,6 +129,57 @@ function Build-SelectedTelegramObject([string]$Configure) {
     return $objects[0]
 }
 
+function Get-RelinkProfile {
+    [xml]$project = Get-Content -LiteralPath (Join-Path $out 'Telegram\Telegram.vcxproj') -Raw
+    $release = @($project.SelectNodes("//*[local-name()='ItemDefinitionGroup'][contains(@Condition, 'Release|x64')]"))
+    if ($release.Count -ne 1) { throw 'No unique generated Telegram Release/x64 profile.' }
+    $compile = $release[0].SelectSingleNode("*[local-name()='ClCompile']")
+    $link = $release[0].SelectSingleNode("*[local-name()='Link']")
+    if (-not $compile -or -not $link) { throw 'The generated Telegram profile lacks compiler or linker metadata.' }
+    $profile = [ordered]@{}
+    foreach ($pair in @(@('compile_debug', $compile, 'DebugInformationFormat'),
+            @('link_debug', $link, 'GenerateDebugInformation'),
+            @('link_icf', $link, 'EnableCOMDATFolding'),
+            @('link_ref', $link, 'OptimizeReferences'))) {
+        $node = $pair[1].SelectSingleNode("*[local-name()='$($pair[2])']")
+        $profile[$pair[0]] = if ($node) { $node.InnerText } else { '' }
+        if ($node -and $pair[0] -cne 'link_ref') { [void]$node.ParentNode.RemoveChild($node) }
+    }
+    # CMake may omit the PDB output field when the linker no longer writes it.
+    $pdb = $link.SelectSingleNode("*[local-name()='ProgramDatabaseFile']")
+    if ($pdb) { [void]$pdb.ParentNode.RemoveChild($pdb) }
+    $profile.project_without_debug_fields = $project.OuterXml
+    $profile.header = Get-Content -LiteralPath (Join-Path $out 'Telegram\beygram_ota_config.h') -Raw
+    return $profile
+}
+
+function Confirm-RelinkProfiles([string]$Configure) {
+    $configureA = $Configure + ' -D BEYGRAM_OTA_RELINK_PROFILE_PROBE=OFF || exit /b 1'
+    $configureB = $Configure.Replace('BEYGRAM_OTA_BUILD=42', 'BEYGRAM_OTA_BUILD=43') +
+        ' -D BEYGRAM_OTA_RELINK_PROFILE_PROBE=ON || exit /b 1'
+    if ($configureB -cnotmatch 'BEYGRAM_OTA_BUILD=43\b') { throw 'Missing expected candidate build constant.' }
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    Invoke-PinnedBuild -Stage configure -Commands @($configureA)
+    $a = Get-RelinkProfile
+    $aMs = $timer.ElapsedMilliseconds
+    $timer.Restart()
+    Invoke-PinnedBuild -Stage configure -Commands @($configureB)
+    $b = Get-RelinkProfile
+    $bMs = $timer.ElapsedMilliseconds
+    if ($a.compile_debug -cne 'OldStyle' -or $b.compile_debug -cnotin @('', 'None') -or
+            $a.link_debug -cnotin @('true','DebugFull') -or $b.link_debug -cne 'false' -or
+            $a.link_icf -cnotin @('', 'false') -or $b.link_icf -cne 'false' -or
+            $a.link_ref -cne 'true' -or $b.link_ref -cne 'true' -or
+            $a.project_without_debug_fields -cne $b.project_without_debug_fields) {
+        throw 'The generated profile did not preserve the full Telegram project outside the allowlisted debug fields and the previous NOICF default.'
+    }
+    if ($a.header -cnotmatch 'auto kBuild = 42LL;' -or
+            $a.header.Replace('auto kBuild = 42LL;', 'auto kBuild = 43LL;') -cne $b.header) {
+        throw 'The two generated trust headers must differ only in the build constant.'
+    }
+    Write-Host "BEYGRAM_OTA_RELINK_PROFILE_PASSED configure_a_ms=$aMs configure_b_ms=$bMs app_compile=not_run app_link=not_run"
+}
+
 try {
     $configure = 'cd /d "{0}\Telegram" && call configure.bat x64 -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON -D TDESKTOP_API_TEST=ON -D TDESKTOP_BUILD_UPDATE_TESTS=ON -D BEYGRAM_OTA_RELOCATION_PROBE=ON -DBEYGRAM_LIMIT_MSVC_PROCESSES=ON' -f $repo
     if ($Mode -eq 'Donor') {
@@ -160,8 +211,10 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Ephemeral receiver key generation failed.' }
     & $openssl pkey -in $secret -pubout -out $public
     if ($LASTEXITCODE -ne 0) { throw 'Ephemeral receiver pin generation failed.' }
-    $configure += (' -D BEYGRAM_OTA_BUILD=42 -D BEYGRAM_OTA_CHANNEL=dev -D BEYGRAM_OTA_VERSION=0.0.1.0 -D "BEYGRAM_OTA_PUBLIC_KEY_FILE={0}" -D "BEYGRAM_OTA_RELOCATION_OBJECT={1}" || exit /b 1' -f $public, $object)
-    Invoke-PinnedBuild -Stage configure -Commands @($configure)
+    $configure += (' -D BEYGRAM_OTA_BUILD=42 -D BEYGRAM_OTA_CHANNEL=dev -D BEYGRAM_OTA_VERSION=0.0.1.0 -D "BEYGRAM_OTA_PUBLIC_KEY_FILE={0}" -D "BEYGRAM_OTA_RELOCATION_OBJECT={1}"' -f $public, $object)
+    Confirm-RelinkProfiles -Configure $configure
+    # Return to the unmodified normal profile before the existing signature fixture.
+    Invoke-PinnedBuild -Stage configure -Commands @($configure + ' -D BEYGRAM_OTA_RELINK_PROFILE_PROBE=OFF || exit /b 1')
     Invoke-PinnedBuild -Stage receiver_link -Commands @(('"{0}" --build "{1}" --config Release --target beygram_ota_relocation_link --parallel 1' -f $cmake, $out))
 
     $payload = Join-Path $tmp 'payload'

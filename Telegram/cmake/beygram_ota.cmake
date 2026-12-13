@@ -120,3 +120,19 @@ if(WIN32 AND TDESKTOP_BUILD_UPDATE_TESTS AND BEYGRAM_OTA_RELOCATION_PROBE AND NO
         set_target_properties(beygram_ota_relocation_link PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
     endif()
 endif()
+
+# Generate a no-PDB comparison profile only for the disposable OTA canary.
+# Never enable it in the packaged/credentialed build or change shared options.
+option(BEYGRAM_OTA_RELINK_PROFILE_PROBE "Generate the Windows OTA relink comparison profile" OFF)
+if(BEYGRAM_OTA_RELINK_PROFILE_PROBE)
+    if(NOT WIN32 OR NOT MSVC OR build_winstore OR NOT DESKTOP_APP_DISABLE_AUTOUPDATE
+        OR NOT TDESKTOP_API_TEST OR NOT TDESKTOP_BUILD_UPDATE_TESTS
+        OR NOT BEYGRAM_OTA_RELOCATION_PROBE OR NOT BEYGRAM_OTA_RELOCATION_OBJECT
+        OR BEYGRAM_OTA_BUILD STREQUAL "0")
+        message(FATAL_ERROR "The relink comparison profile requires the disposable test-only OTA fixture")
+    endif()
+    # The pinned common options choose /DEBUG:NONE for an empty format.
+    # Preserve /OPT:REF and the previous /DEBUG default of NOICF explicitly.
+    set_property(TARGET Telegram PROPERTY MSVC_DEBUG_INFORMATION_FORMAT "")
+    target_link_options(Telegram PRIVATE "$<$<CONFIG:Release>:/OPT:NOICF>")
+endif()
