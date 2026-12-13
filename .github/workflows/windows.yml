@@ -16,6 +16,7 @@ on:
       - 'beygram/build/build-credential-policy.ps1'
       - 'beygram/build/tests/test-build-credential-policy.ps1'
       - 'beygram/build/verify-windows-profiles.ps1'
+      - 'beygram/build/tests/test-profile-window.ps1'
       - 'Telegram/cmake/telegram_options.cmake'
       - 'beygram/build/ensure-widget-rust.ps1'
       - 'beygram/build/reuse-first-dev-handoff.ps1'
@@ -111,6 +112,11 @@ jobs:
         shell: pwsh
         timeout-minutes: 2
         run: .\beygram\build\tests\test-build-credential-policy.ps1
+
+      - name: Exercise the actual profile-window Win32 call
+        shell: pwsh
+        timeout-minutes: 2
+        run: .\beygram\build\tests\test-profile-window.ps1
 
       - name: Dry-run the widget runner headroom guard before preparing dependencies
         shell: pwsh

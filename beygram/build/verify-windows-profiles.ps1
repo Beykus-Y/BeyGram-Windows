@@ -61,7 +61,7 @@ function Assert-FixtureWindow([string]$ProfilePath, [string]$ExpectedDirectory, 
             $initialized = (Test-Path -LiteralPath (Join-Path $ExpectedDirectory $marker) -PathType Leaf) -and
                 (Test-Path -LiteralPath (Join-Path $ExpectedDirectory 'tdata\usertag') -PathType Leaf)
             if ($initialized -and $window -ne [IntPtr]::Zero -and [BeyGramProfileWindow]::IsWindowVisible($window) -and
-                [BeyGramProfileWindow]::SendMessageTimeout($window, 0, [UIntPtr]::Zero, [UIntPtr]::Zero, 2, 2000, [ref]$reply) -ne [IntPtr]::Zero) {
+                [BeyGramProfileWindow]::SendMessageTimeout($window, 0, [UIntPtr]::Zero, [IntPtr]::Zero, 2, 2000, [ref]$reply) -ne [IntPtr]::Zero) {
                 return
             }
             Start-Sleep -Milliseconds 250
