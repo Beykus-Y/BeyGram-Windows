@@ -1,0 +1,57 @@
+"""Source contracts complement (not replace) the hosted Windows app smoke."""
+from pathlib import Path
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def read(path):
+    return (ROOT / path).read_text(encoding="utf-8")
+
+
+class DesktopIsolationContractTest(unittest.TestCase):
+    def test_install_uninstall_only_remove_tracked_resources(self):
+        setup = read("Telegram/build/setup.iss")
+        self.assertIn("[Files]", setup)
+        self.assertNotIn("[UninstallDelete]", setup)
+        self.assertNotIn("runas", setup.casefold())
+        self.assertNotIn("-fixprevious", setup.casefold())
+        windows = read("Telegram/SourceFiles/platform/win/specific_win.cpp")
+        body = windows.split("int psFixPrevious() {", 1)[1].split("\n}", 1)[0]
+        self.assertIn("return 0;", body)
+        self.assertNotIn("Delete", body)
+        self.assertNotIn("QFile", body)
+
+    def test_windows_profile_validated_before_start_and_used_for_ipc(self):
+        launcher = read("Telegram/SourceFiles/core/launcher.cpp")
+        windows = launcher.split("#ifdef Q_OS_WIN\n\nbool HasProfileRedirect", 1)[1].split(
+            "#else // Q_OS_WIN\n\nbool MoveLegacyAlphaFolder", 1
+        )[0]
+        self.assertIn("QIODevice::NewOnly", windows)
+        self.assertIn("!adoptLegacy || !RecognizedLegacyBeyGramProfile(root)", windows)
+        self.assertNotIn("QDir().rename", windows)
+        startup = launcher.split("int Launcher::exec()", 1)[1].split("bool Launcher::validateCustom", 1)[0]
+        self.assertLess(startup.index("OpenBeyGramProfile(requested"), startup.index("Logs::start();"))
+        self.assertIn("QDir::cleanPath(cWorkingDir()).toCaseFolded()", launcher)
+
+    def test_crash_window_has_local_export_and_no_upload_transport(self):
+        source = read("Telegram/SourceFiles/core/crash_report_window.cpp")
+        header = read("Telegram/SourceFiles/core/crash_report_window.h")
+        for remote in ("QNetwork", "QHttp", "tdesktop.com", "sendReport(", "SEND CRASH REPORT"):
+            self.assertNotIn(remote, source + header)
+        self.assertIn("QSaveFile(path)", source)
+        self.assertIn("getSaveFileName", source)
+        self.assertIn("_includeUsername.setChecked(false)", source)
+
+    def test_cold_cache_miss_prepares_dependencies_but_invalid_restore_fails(self):
+        workflow = read(".github/workflows/windows.yml")
+        check = workflow.split("  prepare-check:", 1)[1].split("\n  prepare:", 1)[0]
+        self.assertIn("prepare-handoff.py restore $root $zip --sha256 $env:DEPENDENCY_SHA256", check)
+        self.assertIn("Could not verify or restore prepared dependencies", check)
+        cold = check.split("Run the same full preparation as the DEV package", 1)[1].split(
+            "Verify the Breakpad client", 1
+        )[0]
+        self.assertIn("if: steps.previous_cache.outputs.cache-hit != 'true'", cold)
+        self.assertIn("-PrepareOnly", cold)
+        self.assertIn("-WidgetHelperOnly", check)
+        self.assertNotIn("Select dependency preparation only if its inputs changed", check)
