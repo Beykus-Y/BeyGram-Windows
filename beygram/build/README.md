@@ -14,7 +14,7 @@ The expected directory layout is the upstream one:
 ```text
 <BuildPath>\
   tdesktop\          this repository
-  Libraries\         prepared dependencies (Libraries\win64\Qt-6.12.0)
+  Libraries\         prepared dependencies (Libraries\win64\Qt-6.12.1)
   ThirdParty\        prepared build tools
 ```
 

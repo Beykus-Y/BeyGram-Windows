@@ -66,7 +66,7 @@ BEGIN
             VALUE "LegalCopyright", "Copyright (C) 2014-2026 Telegram FZ-LLC; 2026 BeyGram contributors"
             VALUE "ProductName", "BeyGram Desktop"
             VALUE "ProductVersion", "0.0.1.0"
-            VALUE "Comments", "Unofficial client based on Telegram Desktop 7.5.1"
+            VALUE "Comments", "Unofficial client based on Telegram Desktop 7.5.3"
         END
     END
     BLOCK "VarFileInfo"

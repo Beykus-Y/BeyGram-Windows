@@ -28,7 +28,7 @@ constexpr auto AppFile = "BeyGram"_cs;
 // Technical version of the Telegram Desktop base. It is what the app reports
 // to the server and what local settings compatibility checks use, so it stays
 // the upstream value even though BeyGram has its own display version.
-constexpr auto AppVersion = 7005001;
-constexpr auto AppVersionStr = "7.5.1";
+constexpr auto AppVersion = 7005003;
+constexpr auto AppVersionStr = "7.5.3";
 constexpr auto AppBetaVersion = false;
 constexpr auto AppAlphaVersion = TDESKTOP_ALPHA_VERSION;

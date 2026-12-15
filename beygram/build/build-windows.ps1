@@ -4,7 +4,7 @@
 # dependency layout:
 #
 #   <BuildPath>\tdesktop      this repository
-#   <BuildPath>\Libraries     prepared libraries (Libraries\win64\Qt-6.12.0)
+#   <BuildPath>\Libraries     prepared libraries (Libraries\win64\Qt-6.12.1)
 #   <BuildPath>\ThirdParty    prepared build tools
 #
 # Telegram API credentials are supplied with -ApiId / -ApiHash, through the
@@ -35,7 +35,7 @@ $buildPath = Split-Path -Parent $repo
 $out = Join-Path $repo 'out'
 $versionFile = Join-Path $repo 'Telegram\build\version'
 $version = (Select-String -Path $versionFile -Pattern '^BeyGramVersion\s+(.+)$').Matches[0].Groups[1].Value.Trim()
-$qtVersion = '6.12.0'
+$qtVersion = '6.12.1'
 $env:QT = $qtVersion
 $telemetryDir = if ($env:RUNNER_TEMP) {
     Join-Path $env:RUNNER_TEMP 'beygram-build-telemetry'
