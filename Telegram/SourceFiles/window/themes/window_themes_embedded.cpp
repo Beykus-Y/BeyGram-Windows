@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_wall_paper.h"
 #include "lang/lang_keys.h"
 #include "storage/serialize_common.h"
+#include "ui/beygram/beygram_theme.h"
 #include "ui/chat/chat_theme.h"
 #include "ui/style/style_palette_colorizer.h"
 #include "window/themes/window_theme.h"
@@ -24,9 +25,10 @@ namespace Window {
 namespace Theme {
 namespace {
 
-constexpr auto kMaxAccentColors = 4;
-constexpr auto kDayBaseFile = ":/gui/day-custom-base.tdesktop-theme"_cs;
+constexpr auto kMaxAccentColors = 8;
 constexpr auto kNightBaseFile = ":/gui/night-custom-base.tdesktop-theme"_cs;
+constexpr auto kWarmLightFile = ":/gui/beygram-warm-light.tdesktop-theme"_cs;
+constexpr auto kWarmDarkFile = ":/gui/night.tdesktop-theme"_cs;
 
 const auto kColorizeIgnoredKeys = base::flat_set<QLatin1String>{ {
 	qstr("boxTextFgGood"),
@@ -128,13 +130,34 @@ struct PaletteDefault {
 	int fallback = -1;
 };
 
-style::colorizer::Color cColor(std::string_view hex) {
-	const auto q = style::ColorFromHex(hex);
-	auto hue = int();
-	auto saturation = int();
-	auto value = int();
+style::colorizer::Color cColor(const QColor &q) {
+	auto hue = 0;
+	auto saturation = 0;
+	auto value = 0;
 	q.getHsv(&hue, &saturation, &value);
 	return style::colorizer::Color{ hue, saturation, value };
+}
+
+style::colorizer::Color cColor(std::string_view hex) {
+	return cColor(style::ColorFromHex(hex));
+}
+
+[[nodiscard]] Ui::BeyGram::ColorTokens TokensForEmbedded(EmbeddedType type) {
+	using Preset = Ui::BeyGram::ThemePreset;
+	using Mode = Ui::BeyGram::ThemeMode;
+	switch (type) {
+	case EmbeddedType::Default:
+		return Ui::BeyGram::TokensFor(Preset::Warm, Mode::Light, false);
+	case EmbeddedType::DayBlue:
+		return Ui::BeyGram::TokensFor(Preset::Graphite, Mode::Light, false);
+	case EmbeddedType::Night:
+		return Ui::BeyGram::TokensFor(Preset::Warm, Mode::Dark, false);
+	case EmbeddedType::NightGreen:
+		return Ui::BeyGram::TokensFor(Preset::Graphite, Mode::Dark, false);
+	case EmbeddedType::BeyGramAmoled:
+		return Ui::BeyGram::TokensFor(Preset::Warm, Mode::Amoled, false);
+	}
+	Unexpected("EmbeddedType in TokensForEmbedded.");
 }
 
 [[nodiscard]] EmbeddedScheme EmbeddedSchemeOf(EmbeddedType type) {
@@ -230,41 +253,31 @@ style::colorizer ColorizerFrom(
 		&result.was.hue,
 		&result.was.saturation,
 		&result.was.value);
+	const auto tokens = TokensForEmbedded(scheme.type);
+	const auto contrastPair = [&](const QColor &fill) {
+		return Pair{ cColor(fill), cColor(tokens.text) };
+	};
+	const auto keepAccentContrast = [&] {
+		result.keepContrast = base::flat_map<QLatin1String, Pair>{ {
+			{ qstr("activeButtonFg"), contrastPair(tokens.accent) },
+			{ qstr("activeButtonFgOver"), contrastPair(tokens.accent) },
+			{ qstr("activeButtonSecondaryFg"), contrastPair(tokens.accent) },
+			{ qstr("activeButtonSecondaryFgOver"), contrastPair(tokens.accent) },
+			{ qstr("profileVerifiedCheckFg"), contrastPair(tokens.accent) },
+			{ qstr("overviewCheckFgActive"), contrastPair(tokens.accent) },
+		} };
+	};
 	switch (scheme.type) {
 	case EmbeddedType::Default:
-		result.lightnessMax = 160;
-		break;
 	case EmbeddedType::DayBlue:
-		result.lightnessMax = 160;
+		result.lightnessMax = 150;
+		keepAccentContrast();
 		break;
 	case EmbeddedType::Night:
-		result.keepContrast = base::flat_map<QLatin1String, Pair>{ {
-			//{ qstr("windowFgActive"), Pair{ cColor("5288c1"), cColor("17212b") } }, // windowBgActive
-			{ qstr("activeButtonFg"), Pair{ cColor("2f6ea5"), cColor("17212b") } }, // activeButtonBg
-			{ qstr("profileVerifiedCheckFg"), Pair{ cColor("5288c1"), cColor("17212b") } }, // profileVerifiedCheckBg
-			{ qstr("overviewCheckFgActive"), Pair{ cColor("5288c1"), cColor("17212b") } }, // overviewCheckBgActive
-			{ qstr("historyFileInIconFg"), Pair{ cColor("3f96d0"), cColor("182533") } }, // msgFileInBg, msgInBg
-			{ qstr("historyFileInIconFgSelected"), Pair{ cColor("6ab4f4"), cColor("2e70a5") } }, // msgFileInBgSelected, msgInBgSelected
-			{ qstr("historyFileInRadialFg"), Pair{ cColor("3f96d0"), cColor("182533") } }, // msgFileInBg, msgInBg
-			{ qstr("historyFileInRadialFgSelected"), Pair{ cColor("6ab4f4"), cColor("2e70a5") } }, // msgFileInBgSelected, msgInBgSelected
-			{ qstr("historyFileOutIconFg"), Pair{ cColor("4c9ce2"), cColor("2b5278") } }, // msgFileOutBg, msgOutBg
-			{ qstr("historyFileOutIconFgSelected"), Pair{ cColor("58abf3"), cColor("2e70a5") } }, // msgFileOutBgSelected, msgOutBgSelected
-			{ qstr("historyFileOutRadialFg"), Pair{ cColor("4c9ce2"), cColor("2b5278") } }, // msgFileOutBg, msgOutBg
-			{ qstr("historyFileOutRadialFgSelected"), Pair{ cColor("58abf3"), cColor("2e70a5") } }, // msgFileOutBgSelected, msgOutBgSelected
-		} };
-		result.lightnessMin = 64;
-		break;
 	case EmbeddedType::NightGreen:
-		result.keepContrast = base::flat_map<QLatin1String, Pair>{ {
-			//{ qstr("windowFgActive"), Pair{ cColor("3fc1b0"), cColor("282e33") } }, // windowBgActive, windowBg
-			{ qstr("activeButtonFg"), Pair{ cColor("2da192"), cColor("282e33") } }, // activeButtonBg, windowBg
-			{ qstr("profileVerifiedCheckFg"), Pair{ cColor("3fc1b0"), cColor("282e33") } }, // profileVerifiedCheckBg, windowBg
-			{ qstr("overviewCheckFgActive"), Pair{ cColor("3fc1b0"), cColor("282e33") } }, // overviewCheckBgActive
-			// callIconFg is used not only over callAnswerBg,
-			// so this contrast-forcing breaks other buttons.
-			//{ qstr("callIconFg"), Pair{ cColor("5ad1c1"), cColor("1b1f23") } }, // callAnswerBg, callBgOpaque
-		} };
-		result.lightnessMin = 64;
+	case EmbeddedType::BeyGramAmoled:
+		result.lightnessMin = 150;
+		keepAccentContrast();
 		break;
 	}
 	ApplyColorizerAccent(result, color);
@@ -343,57 +356,44 @@ void Colorize(EmbeddedScheme &scheme, const style::colorizer &colorizer) {
 }
 
 std::vector<EmbeddedScheme> EmbeddedThemes() {
-	const auto qColor = [](auto hex) {
-		return style::ColorFromHex(hex);
-	};
 	const auto name = [](auto key) {
 		return rpl::deferred([=] { return key(); });
 	};
+	const auto make = [&](EmbeddedType type, auto key, const QString &path) {
+		const auto tokens = TokensForEmbedded(type);
+		return EmbeddedScheme{
+			type,
+			tokens.bg,
+			tokens.bubbleOut,
+			tokens.surface,
+			tokens.accentSoft,
+			tokens.accent,
+			name(key),
+			path,
+			tokens.accent
+		};
+	};
 	return {
-		EmbeddedScheme{
+		make(
 			EmbeddedType::Default,
-			qColor("9bd494"),
-			qColor("eaffdc"),
-			qColor("ffffff"),
-			qColor("eaffdc"),
-			qColor("ffffff"),
-			name(tr::lng_settings_theme_classic),
-			QString(),
-			qColor("40a7e3")
-		},
-		EmbeddedScheme{
+			tr::lng_settings_theme_beygram_warm,
+			QString()),
+		make(
 			EmbeddedType::DayBlue,
-			qColor("7ec4ea"),
-			qColor("d7f0ff"),
-			qColor("ffffff"),
-			qColor("d7f0ff"),
-			qColor("ffffff"),
-			name(tr::lng_settings_theme_day),
-			":/gui/day-blue.tdesktop-theme",
-			qColor("40a7e3")
-		},
-		EmbeddedScheme{
+			tr::lng_settings_theme_beygram_graphite,
+			":/gui/day-blue.tdesktop-theme"),
+		make(
 			EmbeddedType::Night,
-			qColor("485761"),
-			qColor("5ca7d4"),
-			qColor("6b808d"),
-			qColor("6b808d"),
-			qColor("5ca7d4"),
-			name(tr::lng_settings_theme_tinted),
-			":/gui/night.tdesktop-theme",
-			qColor("5288c1")
-		},
-		EmbeddedScheme{
+			tr::lng_settings_theme_beygram_warm_dark,
+			":/gui/night.tdesktop-theme"),
+		make(
 			EmbeddedType::NightGreen,
-			qColor("485761"),
-			qColor("6b808d"),
-			qColor("6b808d"),
-			qColor("6b808d"),
-			qColor("75bfb5"),
-			name(tr::lng_settings_theme_night),
-			":/gui/night-green.tdesktop-theme",
-			qColor("3fc1b0")
-		},
+			tr::lng_settings_theme_beygram_graphite_dark,
+			":/gui/night-green.tdesktop-theme"),
+		make(
+			EmbeddedType::BeyGramAmoled,
+			tr::lng_settings_theme_beygram_amoled,
+			":/gui/beygram-warm-amoled.tdesktop-theme"),
 	};
 }
 
@@ -403,51 +403,42 @@ std::vector<QColor> DefaultAccentColors(EmbeddedType type) {
 	};
 	switch (type) {
 	case EmbeddedType::DayBlue:
-		return {
-			qColor("45bce7"),
-			qColor("52b440"),
-			qColor("d46c99"),
-			qColor("df8a49"),
-			qColor("9978c8"),
-			qColor("c55245"),
-			qColor("687b98"),
-			qColor("dea922"),
-		};
 	case EmbeddedType::Default:
 		return {
-			qColor("45bce7"),
-			qColor("52b440"),
-			qColor("d46c99"),
-			qColor("df8a49"),
-			qColor("9978c8"),
-			qColor("c55245"),
-			qColor("687b98"),
-			qColor("dea922"),
+			qColor("6A4FDC"),
+			qColor("3B5BDB"),
+			qColor("C2593F"),
+			qColor("2F8A7B"),
+			qColor("A9731D"),
+			qColor("B0476E"),
+			qColor("3A78C2"),
+			qColor("5B4BC4"),
 		};
 	case EmbeddedType::Night:
-		return {
-			qColor("58bfe8"),
-			qColor("466f42"),
-			qColor("aa6084"),
-			qColor("a46d3c"),
-			qColor("917bbd"),
-			qColor("ab5149"),
-			qColor("697b97"),
-			qColor("9b834b"),
-		};
 	case EmbeddedType::NightGreen:
+	case EmbeddedType::BeyGramAmoled:
 		return {
-			qColor("60a8e7"),
-			qColor("4e9c57"),
-			qColor("ca7896"),
-			qColor("cc925c"),
-			qColor("a58ed2"),
-			qColor("d27570"),
-			qColor("7b8799"),
-			qColor("cbac67"),
+			qColor("A894FF"),
+			qColor("8FA6FF"),
+			qColor("FF9E8A"),
+			qColor("7FD8C8"),
+			qColor("FFD28A"),
+			qColor("F4A6C8"),
+			qColor("8FD3FF"),
+			qColor("CFC4FF"),
 		};
 	}
 	Unexpected("Type in Window::Theme::AccentColors.");
+}
+
+QString EmbeddedPaletteResource(EmbeddedType type) {
+	if (type == EmbeddedType::Default) {
+		return QStringLiteral(":/gui/beygram-warm-light.tdesktop-theme");
+	}
+	const auto schemes = EmbeddedThemes();
+	const auto i = ranges::find(schemes, type, &EmbeddedScheme::type);
+	Assert(i != end(schemes));
+	return i->path;
 }
 
 Fn<void(style::palette&)> PreparePaletteCallback(
@@ -467,7 +458,7 @@ Fn<void(style::palette&)> PreparePaletteCallback(
 
 		auto instance = Instance();
 		const auto loaded = LoadFromFile(
-			(dark ? kNightBaseFile : kDayBaseFile).utf16(),
+			(dark ? kWarmDarkFile : kWarmLightFile).utf16(),
 			&instance,
 			nullptr,
 			nullptr,
@@ -495,13 +486,14 @@ std::unique_ptr<style::palette> PrepareEmbeddedPalette(
 		: style::colorizer();
 
 	auto result = std::make_unique<style::palette>();
-	if (i->path.isEmpty()) {
+	const auto path = EmbeddedPaletteResource(type);
+	if (path.isEmpty()) {
 		result->reset(colorizer);
 		return result;
 	}
 	auto instance = Instance();
 	const auto loaded = LoadFromFile(
-		i->path,
+		path,
 		&instance,
 		nullptr,
 		nullptr,
@@ -528,8 +520,9 @@ EmbeddedAccentRecipe::EmbeddedAccentRecipe(EmbeddedType type)
 			.dependent = (index > 0) && FollowsAccent(colorizer, rule, raw),
 		});
 	};
-	if (!_scheme.path.isEmpty()) {
-		const auto content = ReadPaletteContent(_scheme.path);
+	const auto path = EmbeddedPaletteResource(type);
+	if (!path.isEmpty()) {
+		const auto content = ReadPaletteContent(path);
 		Assert(content.has_value());
 		auto unsupported = QMap<QLatin1String, QLatin1String>();
 		const auto read = ReadPaletteValues(*content, [&](
@@ -751,6 +744,7 @@ bool AccentColors::setFromSerialized(const QByteArray &serialized) {
 		case EmbeddedType::DayBlue:
 		case EmbeddedType::Night:
 		case EmbeddedType::NightGreen:
+		case EmbeddedType::BeyGramAmoled:
 			data.emplace(uncheckedType, color);
 			break;
 		default:

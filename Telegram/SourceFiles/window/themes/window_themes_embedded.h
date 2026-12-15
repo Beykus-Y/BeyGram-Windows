@@ -24,6 +24,7 @@ enum class EmbeddedType {
 	Default,
 	Night,
 	NightGreen,
+	BeyGramAmoled,
 };
 
 struct EmbeddedScheme {
@@ -65,6 +66,7 @@ void Colorize(
 
 [[nodiscard]] std::vector<EmbeddedScheme> EmbeddedThemes();
 [[nodiscard]] std::vector<QColor> DefaultAccentColors(EmbeddedType type);
+[[nodiscard]] QString EmbeddedPaletteResource(EmbeddedType type);
 
 [[nodiscard]] Fn<void(style::palette&)> PreparePaletteCallback(
 	bool dark,

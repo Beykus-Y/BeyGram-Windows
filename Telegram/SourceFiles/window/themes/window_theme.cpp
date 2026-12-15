@@ -1147,14 +1147,28 @@ void ChatBackground::setTestingDefaultTheme() {
 
 void ChatBackground::applyDefaultThemeAccentColorizer() {
 	const auto colorizer = ColorizerForTheme(QString());
-	style::main_palette::reset(colorizer);
-	if (colorizer) {
-		auto reference = style::palette();
-		reference.finalize();
-		Ui::EnsureBubblesReadable(*style::main_palette::get(), {
-			.dark = Ui::IsDarkPalette(reference),
-			.reference = &reference,
-		});
+	const auto content = ReadPaletteContent(
+		EmbeddedPaletteResource(EmbeddedType::Default));
+	auto instance = Instance();
+	if (content
+		&& LoadTheme(
+			*content,
+			colorizer,
+			std::nullopt,
+			nullptr,
+			&instance,
+			true)) {
+		style::main_palette::apply(instance.palette);
+	} else {
+		style::main_palette::reset(colorizer);
+		if (colorizer) {
+			auto reference = style::palette();
+			reference.finalize();
+			Ui::EnsureBubblesReadable(*style::main_palette::get(), {
+				.dark = Ui::IsDarkPalette(reference),
+				.reference = &reference,
+			});
+		}
 	}
 	saveAdjustableColors();
 }

@@ -927,6 +927,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_settings_theme_classic" = "Classic";
 "lng_settings_theme_tinted" = "Tinted";
 "lng_settings_theme_night" = "Night";
+"lng_settings_theme_beygram_warm" = "Warm";
+"lng_settings_theme_beygram_graphite" = "Graphite";
+"lng_settings_theme_beygram_warm_dark" = "Warm Dark";
+"lng_settings_theme_beygram_graphite_dark" = "Graphite Dark";
+"lng_settings_theme_beygram_amoled" = "AMOLED";
 "lng_settings_theme_accent_title" = "Choose accent color";
 "lng_settings_theme_system_accent_color" = "System accent color";
 "lng_settings_data_storage" = "Data and storage";

@@ -1843,8 +1843,16 @@ void SetupDefaultThemes(
 
 	const auto apply = [=](const Scheme &scheme) {
 		const auto isNight = [](const Scheme &scheme) {
-			const auto type = scheme.type;
-			return (type != Type::DayBlue) && (type != Type::Default);
+			switch (scheme.type) {
+			case Type::Default:
+			case Type::DayBlue:
+				return false;
+			case Type::Night:
+			case Type::NightGreen:
+			case Type::BeyGramAmoled:
+				return true;
+			}
+			return false;
 		};
 		const auto currentlyIsCustom = (chosen() == Type(-1))
 			&& !Background()->themeObject().cloud.id;

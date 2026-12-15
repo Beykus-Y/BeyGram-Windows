@@ -43,6 +43,8 @@ if (WIN32 AND NOT DESKTOP_APP_USE_PACKAGED)
         tests/test_core_settings_app_symbols.cc
         tests/test_core_settings_pch.hpp
         tests/test_named_checks.hpp
+        ui/beygram/beygram_theme.cpp
+        ui/beygram/beygram_theme.h
         window/themes/window_theme.h
         window/themes/window_themes_embedded.cpp
         window/themes/window_themes_embedded.h
