@@ -834,6 +834,12 @@ class TestSemanticsAndAlpha(PaletteTestBase):
                     self.assertRegex(c[key], r"^#[0-9a-f]{8}$", key)
                 self.assertTrue(c["photoCropPointFg"].startswith("#ffffff"))
                 self.assertRegex(c["photoCropPointFg"], r"^#ffffff[0-9a-f]{2}$")
+                # Overlay loaders and the legacy sticker delete cross stay
+                # light-on-dark regardless of the dark theme's ink onAccent.
+                self.assertEqual(c["radialFg"], "#ffffff")
+                self.assertTrue(c["radialBg"].startswith("#000000"))
+                self.assertEqual(c["stickerPanDeleteBg"], "#000000")
+                self.assertEqual(c["stickerPanDeleteFg"], "#ffffff")
 
     def test_dark_and_light_shadows_are_dark_translucent_neutrals(self) -> None:
         for theme_id in THEME_FILES:

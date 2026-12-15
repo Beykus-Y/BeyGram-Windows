@@ -203,7 +203,7 @@ emojiPanHeaderFg: #67625b;
 emojiPanHeaderBg: #fffffff2;
 emojiIconFg: #67625b;
 emojiSubIconFgActive: #1e1b18;
-stickerPanDeleteBg: #b42318;
+stickerPanDeleteBg: #000000;
 stickerPanDeleteFg: #ffffff;
 stickerPreviewBg: #ffffffb0;
 stickerPanPremium1: #6a4fdc;

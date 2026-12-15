@@ -10,8 +10,11 @@ phone screens or gestures. The design reference is the Android repository
 
 **Status:** source/palette implementation and standalone checks are present.
 Real Windows compile/link, packaged cold start and full-window acceptance are
-blocked by the Windows runner issue recorded in pull request #38; no real-app
-screen is claimed as tested here.
+blocked by the Windows runner issue recorded in
+[PR #38](https://github.com/Beykus-Y/BeyGram-Windows/pull/38): the hosted
+prerequisite job fails before dependency preparation with `DISK_SAFETY_FAILED`
+because the updated runner places its active pagefile on the only eligible
+workspace volume (`D:`). No real-app screen is claimed as tested here.
 
 ## Accepted Android tokens
 
@@ -28,7 +31,7 @@ screen is claimed as tested here.
 | `accentInk` | `#4B33B5` | `#CFC4FF` | `#2B45A8` | `#C5D1FF` |
 | `onAccent` | `#FFFFFF` | `#16131F` | `#FFFFFF` | `#111527` |
 | `bubbleOut` | `#E6DEFD` | `#2E2952` | `#DCE4F8` | `#2A3360` |
-| `ok` / `okInk` | `#DDF5EC` / `#0F6B57` | `#15332B` / `#8BE0CF` | `#DDF5EC` / `#0F6B57` | `#15332B` / `#8BE0CF` |
+| `ok` / `okInk` | `#DDF5EC` / `#0F6B57` | `#15332B` / `#8BE0CF` | `#DDF3EA` / `#0F6B57` | `#15332B` / `#8BE0CF` |
 | `warn` / `warnInk` | `#FFF1D6` / `#7A4B00` | `#3A2D16` / `#FFD28A` | `#FFF1D6` / `#7A4B00` | `#3A2D16` / `#FFD28A` |
 | `danger` | `#B42318` | `#F97066` | `#B42318` | `#F97066` |
 
@@ -109,9 +112,17 @@ Automated checks (run on Linux):
 - `beygram/build/test_beygram_theme_palette.py` — generator determinism,
   complete 587-key coverage, WCAG contrast invariants and PC mapping
   assertions for all five generated themes.
+- `beygram/build/test_beygram_appearance_wiring.py` — theme slots, picker
+  labels, default-palette hook, generated resources, qrc, build targets and
+  the accent serialization bound.
 - `tools/beygram/run_beygram_theme_test.py` — compiles the real C++ token
-  module and test binary with Qt 6 Gui and runs the Android mirrored tests.
-- Existing 22 repository Python checks plus the repository workflow checks.
+  module and test binary with Qt 6 Gui and runs the Android mirrored tests
+  (716 checks passed locally with Qt 6.11).
+- `python3 beygram/theme/generate_theme.py --check` — generated files are
+  current.
+- Full repository Python discovery: 50 tests passed (existing 22 plus the
+  new appearance checks). Repository workflow checks are expected to run the
+  same discovery; the Windows package/cold-start gate remains blocked.
 
 Real-application screen acceptance (light, dark, AMOLED; narrow/wide; HiDPI;
 keyboard focus) is **BLOCKED** for every area until an exact-SHA Windows
