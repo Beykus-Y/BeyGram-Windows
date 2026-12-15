@@ -840,6 +840,13 @@ class TestSemanticsAndAlpha(PaletteTestBase):
                 self.assertTrue(c["radialBg"].startswith("#000000"))
                 self.assertEqual(c["stickerPanDeleteBg"], "#000000")
                 self.assertEqual(c["stickerPanDeleteFg"], "#ffffff")
+                # The login cover logo is a white mask on the accent
+                # gradient in every preset; dark surfaces must not turn it
+                # into an unreadable dark square.
+                self.assertEqual(c["introCoverPlaneTop"], "#ffffff")
+                self.assertNotEqual(
+                    c["introCoverIconsFg"], c["introCoverTopBg"]
+                )
 
     def test_dark_and_light_shadows_are_dark_translucent_neutrals(self) -> None:
         for theme_id in THEME_FILES:

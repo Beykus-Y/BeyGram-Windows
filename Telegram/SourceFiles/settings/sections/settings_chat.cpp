@@ -1899,6 +1899,8 @@ void SetupDefaultThemes(
 		result->addClickHandler([=] {
 			schemeClicked(scheme, result->clickModifiers());
 		});
+		result->setAllowTextLines(2);
+		result->setTextBreakEverywhere();
 		weak->setUpdateCallback([=] { result->update(); });
 		checks.emplace(scheme.type, weak);
 		return result;
@@ -2000,7 +2002,7 @@ void SetupDefaultThemes(
 	}
 	block->resize(block->width(), buttons[0]->height());
 	block->widthValue(
-	) | rpl::on_next([buttons = std::move(buttons)](int width) {
+	) | rpl::on_next([buttons = std::move(buttons), block](int width) {
 		Expects(!buttons.empty());
 
 		const auto padding = st::settingsButtonNoIcon.padding;
@@ -2021,11 +2023,14 @@ void SetupDefaultThemes(
 		const auto fullSkips = width - count * single;
 		const auto skip = fullSkips / float64(skips);
 		auto left = padding.left() + 0.;
+		auto maxHeight = 0;
 		for (const auto button : buttons) {
 			button->resizeToWidth(single);
 			button->moveToLeft(int(base::SafeRound(left)), 0);
+			maxHeight = std::max(maxHeight, button->height());
 			left += button->width() + skip;
 		}
+		block->resize(block->width(), maxHeight);
 	}, block->lifetime());
 
 	palette->selected(

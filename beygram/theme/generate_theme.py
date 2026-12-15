@@ -572,11 +572,11 @@ def build_colors(theme_id: str) -> dict[str, str]:
     put("introDescriptionFg", muted)
     put("introCoverTopBg", accent)
     put("introCoverBottomBg", mix(accent, accent_soft, 0.55))
-    put("introCoverIconsFg", mix(accent, on_accent, 0.55))
-    put("introCoverPlaneTrace", alpha(mix(accent, on_accent, 0.55), 0x69))
-    put("introCoverPlaneInner", mix(accent_soft, surface, 0.4))
-    put("introCoverPlaneOuter", mix(accent_ink, accent, 0.4))
-    put("introCoverPlaneTop", surface)
+    put("introCoverIconsFg", mix(accent, WHITE, 0.55))
+    put("introCoverPlaneTrace", alpha(mix(accent, WHITE, 0.55), 0x69))
+    put("introCoverPlaneInner", mix(accent_soft, WHITE, 0.4))
+    put("introCoverPlaneOuter", mix(accent_ink, WHITE, 0.4))
+    put("introCoverPlaneTop", WHITE)
 
     # dialogs
     put("dialogsMenuIconFg", muted)

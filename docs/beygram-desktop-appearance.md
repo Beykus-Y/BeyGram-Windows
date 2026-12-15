@@ -124,23 +124,66 @@ Automated checks (run on Linux):
   new appearance checks). Repository workflow checks are expected to run the
   same discovery; the Windows package/cold-start gate remains blocked.
 
-Real-application screen acceptance (light, dark, AMOLED; narrow/wide; HiDPI;
-keyboard focus) is **BLOCKED** for every area until an exact-SHA Windows
-package can be built, launched with a disposable profile and captured:
+### Linux build verification
 
-| Area | Status | Reason |
-| --- | --- | --- |
-| Startup and login (light/dark/AMOLED) | BLOCKED | No verified Windows package; hosted prerequisite lane failed before dependency preparation (runner disk/pagefile guard). |
-| Folders, chat list, search, archive | BLOCKED | Same. Palette mapping and contrast are covered only by focused tests. |
-| Private chats, groups, channels, topics | BLOCKED | Same. |
-| Composer, attachments, context menus | BLOCKED | Same. |
-| Media viewer and player | BLOCKED | Same. |
-| Profiles, settings, appearance/theme picker | BLOCKED | Same. |
-| Dialogs, windows, tray | BLOCKED | Same. |
-| Narrow and wide layouts | BLOCKED | Same. |
-| HiDPI scaling (100/150/200%) | BLOCKED | Same. |
-| Keyboard focus/navigation | BLOCKED | Same. |
+Because the Windows hosted prerequisite lane is blocked, the branch was also
+built and run on Linux with the upstream container
+`ghcr.io/telegramdesktop/tdesktop/centos_env:latest` (Qt 6.12.1, GCC 15,
+Ninja) using test-only API credentials and
+`DESKTOP_APP_DISABLE_AUTOUPDATE=ON` / `DESKTOP_APP_DISABLE_CRASH_REPORTS=ON`.
+The shared C++ changes (`beygram_theme`, `window_themes_embedded`,
+`window_theme`, `settings_chat`, qrc and lang resources) compiled and linked
+for real; `out/Release/BeyGram` launched under Xvfb with Qt xcb and llvmpipe.
+The local-only link workaround was disabling `TGCALLS_ENABLE_AV1` in
+`Telegram/cmake/lib_tgcalls.cmake` because the published image's prebuilt
+`libtg_owt.a` predates upstream's AV1/dav1d decoder commit; that tweak is not
+committed and does not affect the appearance code. The Windows-only
+`test_core_settings` target was not compiled on Linux.
 
-No full-window before/after captures exist yet. No performance claim is made
-from screenshots or tests; frame/memory validation requires the running
-Windows build.
+Real captures below are full-window grabs from that Linux build (not
+synthetic, not Windows acceptance). The first unauthenticated screen shows
+the built-in base strings; after the cloud English language pack loads, known
+Telegram self-references can still appear (existing BEYGRAM.md known gap).
+QR/phone login beyond the first screen was limited by test credentials
+(`API_ID_PUBLISHED_FLOOD`), and authenticated screens were not opened.
+
+| Capture | What it verifies |
+| --- | --- |
+| [startup-warm-dark.png](beygram-desktop-appearance/linux/startup-warm-dark.png) | Warm Dark startup, white B logo mask, accent cover gradient, high-contrast copy |
+| [startup-amoled.png](beygram-desktop-appearance/linux/startup-amoled.png) | AMOLED pure-black canvas after theme switch + restart (theme persistence) |
+| [startup-amoled-wide.png](beygram-desktop-appearance/linux/startup-amoled-wide.png) / [narrow](beygram-desktop-appearance/linux/startup-amoled-narrow.png) | Wide and narrow window layouts |
+| [startup-amoled-scale150.png](beygram-desktop-appearance/linux/startup-amoled-scale150.png), [scale200](beygram-desktop-appearance/linux/startup-amoled-scale200.png) | Interface scale 150% and 200% on a 2560×1600 Xvfb screen |
+| [login-qr-graphite.png](beygram-desktop-appearance/linux/login-qr-graphite.png) | Graphite Light login/QR chrome and the fixed B QR mark (test API flood message is expected) |
+| [settings-warm.png](beygram-desktop-appearance/linux/settings-warm.png), [settings-graphite.png](beygram-desktop-appearance/linux/settings-graphite.png) | Light presets in the real settings theme picker, wrapped labels, accent chips |
+| [settings-warm-dark.png](beygram-desktop-appearance/linux/settings-warm-dark.png), [settings-graphite-dark.png](beygram-desktop-appearance/linux/settings-graphite-dark.png), [settings-amoled.png](beygram-desktop-appearance/linux/settings-amoled.png) | Dark/AMOLED presets, soft selection, panel separation |
+| [settings-amoled-scale150.png](beygram-desktop-appearance/linux/settings-amoled-scale150.png), [scale200](beygram-desktop-appearance/linux/settings-amoled-scale200.png) | Theme picker at 150% and 200% scale without clipped labels |
+
+Linux verification exposed and fixed two real UI issues in this slice:
+
+- the five theme labels were truncated at the 80 px tile width; they now wrap
+  to two lines and the theme row height follows the tallest tile;
+- `intro_beygram_logo*.png` and `intro_qr_plane*.png` were generated as
+  transparent white RGBA, but Telegram's `MonoIcon::colorizeImage()` reads the
+  first colour byte for non-alpha icon masks, so both rendered as solid
+  squares. `beygram/branding/generate_assets.py` now emits opaque black/white
+  masks for these style icons (the logo mask colour and cover icon tint were
+  also fixed in the palette generator). This is shared with Windows.
+
+### Screen acceptance matrix
+
+| Area | Linux build | Windows acceptance | Notes |
+| --- | --- | --- | --- |
+| Startup and login (light/dark/AMOLED) | PASS (startup, QR chrome; Warm Light/Dark, Graphite Light, AMOLED) | BLOCKED | Windows hosted prerequisite lane failed before dependency preparation (runner disk/pagefile guard). Login beyond QR blocked by test API flood; no authenticated account used. Palette contrast is covered by automated tests. |
+| Folders, chat list, search, archive | BLOCKED | BLOCKED | Requires an authenticated disposable account/fixture (not available). |
+| Private chats, groups, channels, topics | BLOCKED | BLOCKED | Same. |
+| Composer, attachments, context menus | BLOCKED | BLOCKED | Same. |
+| Media viewer and player | BLOCKED | BLOCKED | Same. |
+| Profiles, settings, appearance/theme picker | PASS (intro Settings + 5-theme picker, switching, accent chips, persistence across restart) | BLOCKED | Authenticated main Settings not opened. |
+| Dialogs, windows, tray | PARTIAL (intro Settings card + auto-night confirmation dialog captured) | BLOCKED | Tray icon state not inspected; other dialogs need account. |
+| Narrow and wide layouts | PASS (startup at 420×680 and 1400×850) | BLOCKED | Only intro/theme picker area. |
+| HiDPI scaling (100/150/200%) | PASS (startup and theme picker at 100/150/200% with Qt 6.12.1) | BLOCKED | Full app at 200% not exercised. |
+| Keyboard focus/navigation | BLOCKED | BLOCKED | No automated focus capture yet; Telegram desktop focus code untouched. |
+
+No Windows full-window captures or Windows before/after pairs exist yet. No
+performance claim is made from screenshots or tests; frame/memory validation
+requires the running Windows build.

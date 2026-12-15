@@ -135,7 +135,7 @@ introCoverBottomBg: #b3a4ef;
 introCoverIconsFg: #bcb0ef;
 introCoverPlaneTrace: #bcb0ef69;
 introCoverPlaneInner: #f5f2fe;
-introCoverPlaneOuter: #573ec5;
+introCoverPlaneOuter: #9385d3;
 introCoverPlaneTop: #ffffff;
 dialogsMenuIconFg: #67625b;
 dialogsMenuIconFgOver: #1e1b18;
