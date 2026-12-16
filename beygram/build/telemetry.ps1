@@ -218,18 +218,77 @@ function Stop-BeygramTelemetrySampler {
     }
 }
 
+function ConvertTo-BeygramOtaTestLinkDetail {
+    param([string]$Line)
+
+    # Only for the non-distributable OTA test build. Never forward a native
+    # line, source/response-file path, demangled message, or referring symbol.
+    if ($Line -cmatch '\berror (LNK2001|LNK2019): unresolved external symbol[ \t]+(?:"[^"\r\n]{1,2048}"[ \t]+)?\(((?:__imp_)?(?:\?[A-Za-z0-9_?$@]{1,159}|[A-Za-z_][A-Za-z0-9_]{0,119}))\)(?: referenced in function | \[|$)') {
+        return "BEYGRAM_OTA_TEST_LINK_SYMBOL $($Matches[1]) $($Matches[2])"
+    }
+    if ($Line -cmatch '\berror (LNK2001|LNK2019): unresolved external symbol[ \t]+((?:__imp_)?(?:\?[A-Za-z0-9_?$@]{1,159}|[A-Za-z_][A-Za-z0-9_]{0,119}))(?: referenced in function | \[|$)') {
+        return "BEYGRAM_OTA_TEST_LINK_SYMBOL $($Matches[1]) $($Matches[2])"
+    }
+    if ($Line -cmatch '\berror LNK1120:\s+([1-9][0-9]{0,3}) unresolved externals?\b') {
+        return "BEYGRAM_OTA_TEST_LINK_COUNT $($Matches[1])"
+    }
+}
+
+function ConvertTo-BeygramOtaTestCompileDetail {
+    param([string]$Line)
+    if ($Line -cnotmatch '\berror C1083\s*:') { return }
+    $kind = 'UNCLASSIFIED'
+    $leaf = 'UNAVAILABLE'
+    if ($Line -cmatch '\berror C1083\s*:\s*Cannot open (include file|source file|compiler generated file|program database file|object file|type library file)\s*:\s*[\x27"]([^\x00-\x1f\x27"]{1,512})[\x27"]') {
+        $kind = switch -CaseSensitive ($Matches[1]) {
+            'include file' { 'INCLUDE' }
+            'source file' { 'SOURCE' }
+            'compiler generated file' { 'OUTPUT' }
+            'program database file' { 'PDB' }
+            'object file' { 'OBJECT' }
+            'type library file' { 'TYPE_LIBRARY' }
+        }
+        $name = ($Matches[2] -split '[\\/]')[-1]
+        if ($name -cmatch '^[A-Za-z0-9_][A-Za-z0-9_.-]{0,60}\.(?:h|hh|hpp|hxx|inc|inl|ipp|tcc|tlb|c|cc|cpp|cxx|obj|pdb|pch|ifc|lib)$' -and
+                -not $name.Contains('..')) {
+            $leaf = $name
+        }
+    }
+    return "BEYGRAM_OTA_TEST_COMPILE_DETAIL C1083 $kind $leaf"
+}
+
 function Invoke-BeygramRestrictedCommand {
     param(
-        [Parameter(Mandatory = $true)][string]$BatchPath
+        [Parameter(Mandatory = $true)][string]$BatchPath,
+        [switch]$OtaTestLinkDetail,
+        [switch]$OtaTestCompileDetail
     )
 
     # Do not publish native text, even after replacing known secret literals.
     # A finite set of compiler/runner diagnostics is useful without echoing
     # paths, response-file contents, command lines or compiler messages.
     $PSNativeCommandUseErrorActionPreference = $false
-    $state = @{ OutputLines = 0; Seen = @{} }
+    $state = @{ OutputLines = 0; Seen = @{}; TestLinkSymbols = @{}; TestLinkCount = $false; TestCompileDetails = @{} }
     & cmd.exe /d /c $BatchPath 2>&1 | ForEach-Object {
         $state.OutputLines++
+        if ($OtaTestCompileDetail -and $state.TestCompileDetails.Count -lt 3) {
+            $compileDetail = ConvertTo-BeygramOtaTestCompileDetail -Line ([string]$_)
+            if ($compileDetail -and -not $state.TestCompileDetails.ContainsKey($compileDetail)) {
+                $state.TestCompileDetails[$compileDetail] = $true
+                Write-Host $compileDetail
+            }
+        }
+        if ($OtaTestLinkDetail -and ($state.TestLinkSymbols.Count -lt 4 -or -not $state.TestLinkCount)) {
+            $detail = ConvertTo-BeygramOtaTestLinkDetail -Line ([string]$_)
+            if ($detail -clike 'BEYGRAM_OTA_TEST_LINK_SYMBOL *' -and $state.TestLinkSymbols.Count -lt 4 -and
+                    -not $state.TestLinkSymbols.ContainsKey($detail)) {
+                $state.TestLinkSymbols[$detail] = $true
+                Write-Host $detail
+            } elseif ($detail -clike 'BEYGRAM_OTA_TEST_LINK_COUNT *' -and -not $state.TestLinkCount) {
+                $state.TestLinkCount = $true
+                Write-Host $detail
+            }
+        }
         if ([string]$_ -match '(?i)\b(?:fatal )?error\s+(C1060|C1076|C3859|C1083|LNK1102|LNK1120|LNK1181|LNK2001|LNK2019|MSB6006|MSB8066)\s*:') {
             $code = $Matches[1].ToUpperInvariant()
             if (-not $state.Seen.ContainsKey($code)) {

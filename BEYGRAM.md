@@ -211,7 +211,10 @@ implemented here. `BEYGRAM.md` is the place to describe them when they land.
   language overlay is a separate follow-up.
 * Linux and macOS identifiers (desktop file id, bundle id, icons) are renamed
   consistently with the sources, but the first pipeline targets only Windows x64.
-* The updater is disabled, not replaced. A BeyGram updater is a separate task.
+* The built-in Telegram updater is disabled, not replaced. The separate signed
+  GitHub OTA client is documented in `beygram/ota/README.md`; it is inactive
+  in manual builds until the DEV trust pin is provisioned and Windows
+  acceptance passes.
 ### Non-English Visual Studio
 
 `ffmpeg`'s `configure` detects MSVC by an English compiler banner (`grep -q
