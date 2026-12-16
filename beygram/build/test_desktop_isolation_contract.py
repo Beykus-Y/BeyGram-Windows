@@ -62,7 +62,19 @@ class DesktopIsolationContractTest(unittest.TestCase):
         self.assertIn("if: steps.previous_cache.outputs.cache-hit != 'true'", cold)
         self.assertIn("-PrepareOnly", cold)
         self.assertIn("-WidgetHelperOnly", check)
-        self.assertNotIn("Select dependency preparation only if its inputs changed", check)
+        self.assertIn("Select dependency preparation only if its inputs changed", check)
+        self.assertIn(
+            "if: steps.previous_cache.outputs.cache-hit != 'true' && "
+            "(steps.changed_dependencies.outputs.ota != 'true' || "
+            "steps.changed_dependencies.outputs.needed != 'false')",
+            cold,
+        )
+        self.assertIn("steps.changed_dependencies.outputs.ota != 'true' || "
+            "steps.changed_dependencies.outputs.needed != 'false'",
+            check.split("Compile the Windows widget helper using verified inputs", 1)[1])
+        ota = workflow.split("  ota-handoff:", 1)[1]
+        self.assertIn("needs.prepare-check.outputs.ota_changed == 'true'", ota)
+        self.assertIn("needs.prepare-check.outputs.dependencies_changed == 'false'", ota)
 
     def test_widget_headroom_admission_is_early_and_cannot_replace_activation(self):
         workflow = read(".github/workflows/windows.yml")
