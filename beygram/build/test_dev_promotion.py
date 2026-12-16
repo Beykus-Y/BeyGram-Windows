@@ -47,12 +47,12 @@ def fixture():
         "/actions/workflows/windows.yml": {"id": WORKFLOW_ID, "path": gate.WORKFLOW},
         f"/actions/workflows/{WORKFLOW_ID}/runs": {"workflow_runs": [{
             "id": RUN, "workflow_id": WORKFLOW_ID, "path": gate.WORKFLOW,
-            "head_branch": "DEV", "event": "push", "head_sha": HEAD,
+            "head_branch": "DEV", "event": "workflow_dispatch", "head_sha": HEAD,
             "head_repository": repo.copy(), "status": "completed", "conclusion": "success",
             "run_number": 31, "run_attempt": ATTEMPT,
         }]},
         f"/actions/runs/{RUN}/attempts/{ATTEMPT}/jobs": {"jobs": [
-            job("build", gate.BUILD_STEPS), job("publish", gate.PUBLISH_STEPS),
+            job("build", gate.BUILD_STEPS),
         ]},
         f"/actions/runs/{RUN}/artifacts": {"artifacts": [{
             "id": 71, "name": f"BeyGram-DEV-promotion-{RUN}-{ATTEMPT}-{HEAD}",
@@ -196,7 +196,7 @@ class DevPromotionTest(unittest.TestCase):
                 self.body = text.encode(encoding)
 
         env = {
-            "GITHUB_SHA": HEAD, "GITHUB_EVENT_NAME": "push",
+            "GITHUB_SHA": HEAD, "GITHUB_EVENT_NAME": "workflow_dispatch",
             "GITHUB_REPOSITORY": gate.REPO, "GITHUB_REF": "refs/heads/DEV",
             "GITHUB_WORKFLOW_REF": f"{gate.REPO}/{gate.WORKFLOW}@refs/heads/DEV",
             "GITHUB_RUN_ID": str(RUN), "GITHUB_RUN_ATTEMPT": str(ATTEMPT), "GITHUB_RUN_NUMBER": "31",
@@ -212,7 +212,7 @@ class DevPromotionTest(unittest.TestCase):
             package.body = b"modified after checksum"
             with self.assertRaises(gate.EvidenceError):
                 gate.write_receipt(package, sums, out, env)
-            env["GITHUB_EVENT_NAME"] = "pull_request"
+            env["GITHUB_EVENT_NAME"] = "push"
             with self.assertRaises(gate.EvidenceError):
                 gate.write_receipt(package, sums, out, env)
 

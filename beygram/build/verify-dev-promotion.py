@@ -92,7 +92,7 @@ def read_limited(file, limit):
 
 def write_receipt(zip_path, sums_path, out, env):
     head = env.get("GITHUB_SHA")
-    require(env.get("GITHUB_EVENT_NAME") == "push"
+    require(env.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
             and env.get("GITHUB_REPOSITORY") == REPO
             and env.get("GITHUB_REF") == "refs/heads/DEV"
             and env.get("GITHUB_WORKFLOW_REF") == f"{REPO}/{WORKFLOW}@refs/heads/DEV"
@@ -205,12 +205,13 @@ def verify_build(get, download, head_sha):
     workflow_id = workflow.get("id")
     require(type(workflow_id) is int and workflow_id > 0 and workflow.get("path") == WORKFLOW,
             "The trusted Windows workflow is unavailable.")
-    query = urllib.parse.urlencode({"branch": "DEV", "event": "push", "head_sha": head_sha,
-                                    "status": "success", "per_page": 20})
+    query = urllib.parse.urlencode({"branch": "DEV", "event": "workflow_dispatch",
+                                    "head_sha": head_sha, "status": "success",
+                                    "per_page": 20})
     runs = get(f"/actions/workflows/{workflow_id}/runs?{query}")["workflow_runs"]
     for run in runs:
         if not (run.get("workflow_id") == workflow_id and run.get("path") == WORKFLOW
-                and run.get("head_branch") == "DEV" and run.get("event") == "push"
+                and run.get("head_branch") == "DEV" and run.get("event") == "workflow_dispatch"
                 and run.get("head_sha") == head_sha and run.get("status") == "completed"
                 and run.get("conclusion") == "success"
                 and (run.get("head_repository") or {}).get("full_name") == REPO):
@@ -219,8 +220,7 @@ def verify_build(get, download, head_sha):
         if any(type(n) is not int or n <= 0 for n in (run_id, attempt, number)):
             continue
         jobs = get(f"/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=50")["jobs"]
-        if not (successful_job(jobs, "build", BUILD_STEPS, attempt)
-                and successful_job(jobs, "publish", PUBLISH_STEPS, attempt)):
+        if not successful_job(jobs, "build", BUILD_STEPS, attempt):
             continue
         tag_name = f"desktop-dev-{number}"
         tag = get(f"/git/ref/tags/{tag_name}", missing_ok=True)
@@ -245,7 +245,7 @@ def verify_build(get, download, head_sha):
                              attempt=attempt, tag=tag_name)
         if record and compare_release_assets(release.get("assets", []), record, download):
             return run_id, tag_name
-    raise EvidenceError("No matching trusted DEV push with successful Windows package, cold-start, build receipt and release proof.")
+    raise EvidenceError("No matching trusted DEV manual build with successful Windows package, cold-start, build receipt and release proof.")
 
 
 def github_api(token):

@@ -12,9 +12,10 @@
 # value are startup settings (Microsoft Learn: Win32_PageFileSetting) and
 # do not by themselves raise the runtime limit. This helper therefore never
 # writes WMI pagefile settings or the registry. It exercises the same-boot
-# mechanism used by SMSS (NtCreatePagingFile, reached through ntdll) on an
-# UNUSED local volume, then measures the result with GetPerformanceInfo,
-# whose CommitLimit member can change if pagefiles have been added.
+# mechanism used by SMSS (NtCreatePagingFile, reached through ntdll) on a
+# fixed local volume using a dedicated file name, then measures the result
+# with GetPerformanceInfo, whose CommitLimit member can change if pagefiles
+# have been added.
 # NtCreatePagingFile is undocumented; a positive hosted run proves only
 # this runner image class at run time.
 #
@@ -42,8 +43,8 @@
 # - Proof guards: the new pagefile must be active at exactly 32768 MiB,
 #   every pre-existing active pagefile must remain at its exact size, the
 #   measured commit-limit delta must cover the request, and live startup
-#   headroom (limit minus total) must be at least 45 GiB. Extension mode
-#   is never attempted: a volume with an active pagefile is not selected.
+#   headroom (limit minus total) must be at least 45 GiB. A dedicated file
+#   name is used so an existing active pagefile on the volume is untouched.
 # - Evidence contains only allowlisted codes and numbers (error_code,
 #   NTSTATUS name/hex, validated drive-root and filesystem codes, byte
 #   counts). Arbitrary exception text, paths, raw environment values and
@@ -114,6 +115,10 @@ function Test-BeygramPagefileActivationContext {
         return $false
     }
     if ($EventName -ceq 'push') {
+        return ($RefName -ceq 'DEV' -and [string]::IsNullOrEmpty($BaseRef) -and
+            [string]::IsNullOrEmpty($HeadRepository))
+    }
+    if ($EventName -ceq 'workflow_dispatch') {
         return ($RefName -ceq 'DEV' -and [string]::IsNullOrEmpty($BaseRef) -and
             [string]::IsNullOrEmpty($HeadRepository))
     }
@@ -612,14 +617,21 @@ namespace BeygramCommitSpike
 
         public static int CreatePagingFile(string driveRoot, long sizeBytes)
         {
+            return CreateNamedPagingFile(driveRoot, sizeBytes, "pagefile.sys");
+        }
+
+        public static int CreateNamedPagingFile(string driveRoot, long sizeBytes, string pageFileName)
+        {
             if (IntPtr.Size != 8)
             {
                 throw new PlatformNotSupportedException(
                     "This spike supports 64-bit Windows only.");
             }
-            if (string.IsNullOrWhiteSpace(driveRoot) || sizeBytes <= 0)
+            if (string.IsNullOrWhiteSpace(driveRoot) || sizeBytes <= 0 ||
+                string.IsNullOrWhiteSpace(pageFileName) ||
+                pageFileName.Contains("\\") || pageFileName.Contains("/"))
             {
-                throw new ArgumentException("Drive root and a positive size are required.");
+                throw new ArgumentException("Drive root, file name and a positive size are required.");
             }
 
             EnableCreatePagefilePrivilegeIfHeld();
@@ -633,7 +645,7 @@ namespace BeygramCommitSpike
                 throw new Win32Exception(
                     Marshal.GetLastWin32Error(), "QueryDosDeviceW failed");
             }
-            string pageFilePath = targetPath.ToString().TrimEnd('\\') + "\\pagefile.sys";
+            string pageFilePath = targetPath.ToString().TrimEnd('\\') + "\\" + pageFileName;
 
             IntPtr unicodeStringPtr = Marshal.AllocHGlobal(16);
             IntPtr stringPtr = Marshal.StringToHGlobalUni(pageFilePath);
@@ -1004,8 +1016,15 @@ function Invoke-BeygramCommitHeadroomSpike {
             -ReserveBytes $script:BeygramSpikeReserveBytes `
             -ActivePagefiles @($beforePagefiles | ForEach-Object { $_.Name })
         if ($null -eq $decision) {
+            $decision = Get-BeygramSpikeDriveDecision `
+                -Drives @(Get-BeygramDriveCandidates) `
+                -RequestedBytes $requestedBytes `
+                -ReserveBytes $script:BeygramSpikeReserveBytes `
+                -ActivePagefiles @()
+        }
+        if ($null -eq $decision) {
             $summary.error_code = 'DISK_SAFETY_FAILED'
-            throw 'no eligible unused volume'
+            throw 'no eligible fixed volume'
         }
         if (([string]$decision.RootKey) -cnotmatch '^[A-Z]:$') {
             $summary.error_code = 'DISK_VOLUME_UNAVAILABLE'
@@ -1041,8 +1060,8 @@ function Invoke-BeygramCommitHeadroomSpike {
 
         if (-not $DryRun) {
         $failureStage = 'create_pagefile'
-        $status = [BeygramCommitSpike.Native]::CreatePagingFile(
-            [string]$decision.Root, $requestedBytes)
+        $status = [BeygramCommitSpike.Native]::CreateNamedPagingFile(
+            [string]$decision.Root, $requestedBytes, 'beygram-paging.sys')
         $statusHex = [BeygramCommitSpike.Native]::FormatNtStatus([int]$status)
         $summary.ntstatus_hex = $statusHex
         $summary.ntstatus_name = ConvertTo-BeygramNtStatusName -StatusHex $statusHex
@@ -1059,10 +1078,19 @@ function Invoke-BeygramCommitHeadroomSpike {
             $after = Get-BeygramNativeCounters
             $failureStage = 'active_pagefiles_after'
             $afterPagefiles = @(Get-BeygramActivePagefiles)
-            $created = @($afterPagefiles | Where-Object {
+            $requestedMiB = [long]($requestedBytes / [long](1MB))
+            $oldOnRootCount = @($beforePagefiles | Where-Object {
                 (Get-BeygramPagefileRootKey -Path ([string]$_.Name)) -ceq [string]$summary.drive_root -and
-                ([string]$_.Name).ToUpperInvariant().EndsWith('\PAGEFILE.SYS')
-            }) | Select-Object -First 1
+                [long]$_.AllocatedBaseSizeMiB -eq $requestedMiB
+            }).Count
+            $newOnRoot = @($afterPagefiles | Where-Object {
+                (Get-BeygramPagefileRootKey -Path ([string]$_.Name)) -ceq [string]$summary.drive_root -and
+                [long]$_.AllocatedBaseSizeMiB -eq $requestedMiB
+            })
+            $created = $null
+            if ($newOnRoot.Count -gt $oldOnRootCount) {
+                $created = $newOnRoot | Select-Object -First 1
+            }
             $deltaOk = Test-BeygramCommitLimitIncrease `
                 -BeforeBytes ([long]$summary.before_commit_limit_bytes) `
                 -AfterBytes ([long]$after.commit_limit_bytes) `

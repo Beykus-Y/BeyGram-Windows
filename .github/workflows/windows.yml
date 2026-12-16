@@ -1,8 +1,21 @@
 name: BeyGram Desktop Windows DEV
 
 on:
-  push:
-    branches: [DEV]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'build: compile and verify a package; publish: release an existing build artifact'
+        required: true
+        default: build
+        type: choice
+        options:
+          - build
+          - publish
+      build_run_id:
+        description: 'Successful manual build workflow run ID to publish (publish mode only)'
+        required: false
+        default: ''
+        type: string
   pull_request:
     branches: [DEV]
     paths:
@@ -45,13 +58,26 @@ on:
       - 'beygram/build/ota-link-clock.targets'
 
 concurrency:
-  group: desktop-win64-dev-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  group: desktop-win64-dev-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 jobs:
+  dispatch-check:
+    name: Validate manual DEV dispatch
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require the DEV branch for manual Windows runs
+        if: github.ref != 'refs/heads/DEV'
+        shell: bash
+        run: |
+          echo "::error::Start manual Windows builds and publishes from the DEV branch."
+          exit 1
+
   prepare-check:
     outputs:
       dependencies_changed: ${{ steps.changed_dependencies.outputs.needed }}
@@ -658,7 +684,8 @@ jobs:
         run: .\beygram\build\verify-ota-windows.ps1 -Mode CleanupFixtures
 
   prepare:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/DEV' && github.repository == 'Beykus-Y/BeyGram-Windows'
+    needs: dispatch-check
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'build' && github.ref == 'refs/heads/DEV' && github.repository == 'Beykus-Y/BeyGram-Windows'
     runs-on: windows-2025-vs2026
     timeout-minutes: 360
     outputs:
@@ -760,7 +787,7 @@ jobs:
 
   build:
     needs: prepare
-    if: github.event_name == 'push' && github.ref == 'refs/heads/DEV' && github.repository == 'Beykus-Y/BeyGram-Windows'
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'build' && github.ref == 'refs/heads/DEV' && github.repository == 'Beykus-Y/BeyGram-Windows'
     runs-on: windows-2025-vs2026
     timeout-minutes: 360
     steps:
@@ -920,37 +947,84 @@ jobs:
           compression-level: 0
 
   publish:
-    needs: build
-    if: github.event_name == 'push' && github.repository == 'Beykus-Y/BeyGram-Windows' && github.ref == 'refs/heads/DEV'
+    needs: dispatch-check
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'publish' && github.ref == 'refs/heads/DEV' && github.repository == 'Beykus-Y/BeyGram-Windows'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
+      actions: read
       contents: write
     steps:
-      - name: Checkout the verified source metadata
+      - name: Resolve the successful build run and its immutable artifact
+        id: build
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_RUN_ID: ${{ inputs.build_run_id }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$BUILD_RUN_ID" =~ ^[1-9][0-9]{0,20}$ ]]; then
+            echo "::error::build_run_id must be the numeric run ID of a successful manual build on DEV."
+            exit 1
+          fi
+          repo="/repos/$GITHUB_REPOSITORY"
+          run="$(gh api "$repo/actions/runs/$BUILD_RUN_ID")"
+          jq -e --arg repo "$GITHUB_REPOSITORY" '
+            .name == "BeyGram Desktop Windows DEV" and
+            .event == "workflow_dispatch" and
+            .head_branch == "DEV" and
+            .status == "completed" and .conclusion == "success" and
+            .head_repository.full_name == $repo
+          ' <<< "$run" >/dev/null
+          sha="$(jq -er '.head_sha' <<< "$run")"
+          number="$(jq -er '.run_number' <<< "$run")"
+          attempt="$(jq -er '.run_attempt' <<< "$run")"
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$number" =~ ^[1-9][0-9]{0,14}$ ]]
+          [[ "$attempt" =~ ^[1-9][0-9]{0,14}$ ]]
+          jobs="$(gh api "$repo/actions/runs/$BUILD_RUN_ID/attempts/$attempt/jobs?per_page=50")"
+          jq -e 'any(.jobs[]; .name == "build" and .conclusion == "success" and
+            any(.steps[]; .name == "Verify package and cold start with a fresh profile" and .conclusion == "success") and
+            any(.steps[]; .name == "Upload the verified package" and .conclusion == "success"))' <<< "$jobs" >/dev/null
+          artifact="BeyGram-Desktop-DEV-win64-$sha"
+          artifacts="$(gh api "$repo/actions/runs/$BUILD_RUN_ID/artifacts?per_page=100")"
+          jq -e --arg name "$artifact" 'any(.artifacts[]; .name == $name and .expired == false)' <<< "$artifacts" >/dev/null
+          {
+            echo "sha=$sha"
+            echo "run_number=$number"
+            echo "artifact=$artifact"
+          } >> "$GITHUB_OUTPUT"
+          echo "Publishing verified artifact from build run $BUILD_RUN_ID (commit $sha, build $number)."
+
+      - name: Checkout the exact build source for release validation
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ steps.build.outputs.sha }}
           persist-credentials: false
 
       - name: Download the exact build artifact
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: BeyGram-Desktop-DEV-win64-${{ github.sha }}
+          name: ${{ steps.build.outputs.artifact }}
           path: portable
+          run-id: ${{ inputs.build_run_id }}
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
 
       - name: Verify the transferred package and prepare release metadata
         env:
+          BUILD_RUN_NUMBER: ${{ steps.build.outputs.run_number }}
+          BUILD_SHA: ${{ steps.build.outputs.sha }}
           BEYGRAM_OTA_DEV_ENABLED: ${{ vars.BEYGRAM_OTA_DEV_ENABLED }}
         run: |
           set -euo pipefail
           (cd portable; sha256sum --strict -c SHA256SUMS.txt)
           if [[ "$BEYGRAM_OTA_DEV_ENABLED" == true ]]; then
             python3 beygram/build/desktop-release.py portable/BeyGram-win64-portable.zip \
-              "$GITHUB_SHA" "$GITHUB_RUN_NUMBER" --manifest portable/BeyGram-win64-update.json
+              "$BUILD_SHA" "$BUILD_RUN_NUMBER" --manifest portable/BeyGram-win64-update.json
           else
             python3 beygram/build/desktop-release.py portable/BeyGram-win64-portable.zip \
-              "$GITHUB_SHA" "$GITHUB_RUN_NUMBER"
+              "$BUILD_SHA" "$BUILD_RUN_NUMBER"
           fi
 
       - name: Sign the DEV OTA manifest
@@ -975,11 +1049,14 @@ jobs:
 
       - name: Publish immutable DEV prerelease
         env:
+          BUILD_RUN_ID: ${{ inputs.build_run_id }}
+          BUILD_RUN_NUMBER: ${{ steps.build.outputs.run_number }}
+          BUILD_SHA: ${{ steps.build.outputs.sha }}
           GH_TOKEN: ${{ github.token }}
           BEYGRAM_OTA_DEV_ENABLED: ${{ vars.BEYGRAM_OTA_DEV_ENABLED }}
         run: |
           set -euo pipefail
-          tag="desktop-dev-$GITHUB_RUN_NUMBER"
+          tag="desktop-dev-$BUILD_RUN_NUMBER"
           assets=(portable/BeyGram-win64-portable.zip portable/SHA256SUMS.txt)
           if [[ "$BEYGRAM_OTA_DEV_ENABLED" == true ]]; then
             assets+=(portable/BeyGram-win64-update.json portable/BeyGram-win64-update.json.sig)
@@ -987,7 +1064,7 @@ jobs:
           else
             status='Manual installation only. Automatic updates are not active in this package.'
           fi
-          gh release create "$tag" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "BeyGram Desktop DEV $GITHUB_RUN_NUMBER (Windows x64)" \
+          gh release create "$tag" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --target "$BUILD_SHA" \
+            --title "BeyGram Desktop DEV $BUILD_RUN_NUMBER (Windows x64)" \
             --prerelease --latest=false \
-            --notes "Windows x64 portable package. Source: $GITHUB_SHA. Cold startup verified by Windows CI. $status"
+            --notes "Windows x64 portable package. Source: $BUILD_SHA. Built and cold-start verified in Windows workflow run $BUILD_RUN_ID. $status"
