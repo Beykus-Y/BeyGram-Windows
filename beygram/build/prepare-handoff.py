@@ -17,7 +17,7 @@ NEEDED = {
     "ThirdParty/python/pyvenv.cfg",
     "ThirdParty/python/Scripts/python.exe",
     "ThirdParty/NuGet/nuget.exe",
-    "Libraries/win64/Qt-6.12.0/lib/cmake/Qt6/Qt6Config.cmake",
+    "Libraries/win64/Qt-6.12.1/lib/cmake/Qt6/Qt6Config.cmake",
     "Libraries/win64/tdesktop_rust/out/lib/tdesktop_rust.lib",
     "Libraries/win64/tdesktop_rust/out/src/wallet_engine/wallet_engine.cpp",
 }
@@ -34,9 +34,9 @@ def selected(name):
     if parts[:2] != ("Libraries", "win64") or len(parts) < 4:
         return False
     # The prepared Qt install is used, not its sources or build tree.
-    if parts[2] == "qt_6.12.0":
+    if parts[2] == "qt_6.12.1":
         return False
-    if parts[2] == "Qt-6.12.0" and not name.lower().endswith(".pdb"):
+    if parts[2] == "Qt-6.12.1" and not name.lower().endswith(".pdb"):
         return True
     if parts[2] in RUST_INPUTS or parts[2] == "nv-codec-headers":
         return True
@@ -71,7 +71,7 @@ def pack(root, archive):
         for folder, dirs, files in os.walk(root / dirname):
             dirs[:] = [
                 d for d in dirs if d.casefold() not in {".git", "target", "__pycache__"}
-                and not (d == "qt_6.12.0" and Path(folder) == root / "Libraries/win64")
+                and not (d == "qt_6.12.1" and Path(folder) == root / "Libraries/win64")
                 and not Path(folder, d).is_symlink()
                 and not (hasattr(Path, "is_junction") and Path(folder, d).is_junction())
             ]

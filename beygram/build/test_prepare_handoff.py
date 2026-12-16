@@ -21,7 +21,7 @@ class HandoffTest(unittest.TestCase):
         }
         unwanted = {
             "Libraries/win64/tinyasr/target/debug/old.lib",
-            "Libraries/win64/qt_6.12.0/submodule/build/archive.lib",
+            "Libraries/win64/qt_6.12.1/submodule/build/archive.lib",
             "Libraries/win64/tg_owt/out/unused.pdb",
             "ThirdParty/rust/cargo/private.toml",
         }

@@ -15,7 +15,7 @@ namespace BeyGram {
 // base version in core/version.h, which stays technical and protocol-bound.
 inline constexpr auto kVersion = "0.0.1.0"_cs;
 inline constexpr auto kBaseName = "Telegram Desktop"_cs;
-inline constexpr auto kBaseVersion = "7.5.1"_cs;
+inline constexpr auto kBaseVersion = "7.5.3"_cs;
 
 // Windows identity, kept apart from the official Telegram Desktop app.
 inline constexpr auto kAppUserModelId = "BeyGram.BeyGramDesktop"_cs;
