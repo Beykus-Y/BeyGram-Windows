@@ -76,6 +76,7 @@ constexpr auto kGridZoom = 674;
 constexpr auto kPullToNextChannel = 678;
 constexpr auto kTabsMode = 682;
 constexpr auto kLanguageTail = 686;
+constexpr auto kSendSilentByDefault = 698;
 
 constexpr auto kDefault7004005 = ""
 	"ffffffff0000000100000000000dbba0000dbba000000000ffffffffffffffff"
@@ -154,7 +155,7 @@ struct Edit {
 }
 
 [[nodiscard]] QByteArray Default() {
-	return Hex(kDefault7004005);
+	return Hex(kDefault7004005) + Int32(0);
 }
 
 [[nodiscard]] QByteArray Edited(QByteArray bytes, std::vector<Edit> edits) {
@@ -315,14 +316,14 @@ struct Edit {
 [[nodiscard]] QString CheckWriteDefaultGolden() {
 	const auto written = Core::Settings().serialize();
 	return FirstFailure({
-		ExpectSize("fresh writer", written, 698),
+		ExpectSize("fresh writer", written, 702),
 		ExpectBytes("fresh writer", written, Default()),
 	});
 }
 
 [[nodiscard]] QString CheckReadDefaults() {
 	auto settings = Core::Settings();
-	settings.addFromSerialized(Default(), kWriterVersion);
+	settings.addFromSerialized(Hex(kDefault7004005), kWriterVersion);
 	const auto columns = settings.windowColumns();
 	const auto resaved = settings.serialize();
 	return FirstFailure({
@@ -335,7 +336,8 @@ struct Edit {
 				Spellchecker::kDictionariesIdSchemePref,
 				-1),
 			6),
-		ExpectSize("default resave", resaved, 729),
+		ExpectValue("silent send fallback", settings.sendSilentByDefault(), 0),
+		ExpectSize("default resave", resaved, 733),
 		ExpectBytes("default resave", resaved, Resaved()),
 	});
 }
@@ -400,6 +402,7 @@ struct Edit {
 	settings.updateDialogsWidthRatio(.4);
 	settings.setNoWarningExtensions({ u"zip"_q, u"exe"_q });
 	settings.setMediaGridZoomStep(3);
+	settings.setSendSilentByDefault(true);
 	return ExpectBytes(
 		"recent encodings",
 		settings.serialize(),
@@ -411,6 +414,7 @@ struct Edit {
 			},
 			{ kNoChatRatio, Int32(400000) },
 			{ kGridZoom, Int32(3) },
+			{ kSendSilentByDefault, Int32(1) },
 		}));
 }
 
@@ -512,6 +516,7 @@ struct Edit {
 		{ kGridZoom, Int32(3) },
 		{ kPullToNextChannel, Int32(0) },
 		{ kTabsMode, Int32(2) },
+		{ kSendSilentByDefault, Int32(1) },
 	};
 }
 
@@ -532,6 +537,7 @@ struct Edit {
 			settings.pullToNextChannel(),
 			0),
 		ExpectValue("tabs mode", int(settings.chatFiltersTabsMode()), 2),
+		ExpectValue("send silently", settings.sendSilentByDefault(), 1),
 		ExpectBytes(
 			"recent resave",
 			settings.serialize(),
@@ -692,11 +698,33 @@ struct Edit {
 	settings.addFromSerialized(input, kWriterVersion);
 	return FirstFailure({
 		ExpectSize("five accents input", input, 48),
+		ExpectFourAccents(settings),
+		ExpectBytes("five accents resave", settings.serialize(), Resaved({
+			{ kAccentColors, Hex(kFourAccents) },
+			{ kTabbedSelector, Int32(1) },
+			{ kThirdSectionInfo, Int32(0) },
+			{ kTrayIcon, Int32(0) },
+		})),
+	});
+}
+
+[[nodiscard]] QString CheckNineAccentsRejected() {
+	const auto input = Hex(""
+		"0000004c" "00000009"
+		"00000000ff030201" "00000001ff060504"
+		"00000002ff090807" "00000003ff0c0b0a"
+		"00000000ff0f0e0d" "00000001ff121110"
+		"00000002ff151413" "00000003ff181716"
+		"00000004ff1b1a19");
+	auto settings = Core::Settings();
+	settings.addFromSerialized(input, kWriterVersion);
+	return FirstFailure({
+		ExpectSize("nine accents input", input, 80),
 		ExpectText(
-			"five accents",
+			"nine accents",
 			AccentChannels(settings),
 			u"none none none none"_q),
-		ExpectBytes("five accents resave", settings.serialize(), Default()),
+		ExpectBytes("nine accents resave", settings.serialize(), Default()),
 	});
 }
 
@@ -704,6 +732,7 @@ struct Edit {
 	return FirstFailure({
 		CheckFourAccentsOnly(),
 		CheckFiveAccentsOnly(),
+		CheckNineAccentsRejected(),
 	});
 }
 
@@ -1062,7 +1091,7 @@ struct Edit {
 		{ "read.out-of-range-numbers", CheckReadOutOfRangeNumbers },
 		{ "read.enum-bounds", CheckReadEnumBounds },
 		{ "read.empty-and-repeated", CheckReadEmptyAndRepeated },
-		{ "prefix.accent-only-four-vs-five-colors", CheckPrefixAccentOnly },
+		{ "prefix.accent-only-four-five-and-nine-colors", CheckPrefixAccentOnly },
 		{ "prefix.164-columns-absent", CheckPrefixColumnsAbsent },
 		{ "prefix.196-clean-end-vs-198-truncation", CheckPrefixCleanEnd },
 		{ "prefix.500-tray", CheckPrefixTray },

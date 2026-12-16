@@ -1,0 +1,22 @@
+[Desktop Entry]
+Name=BeyGram Desktop
+Comment=New era of messaging
+TryExec=BeyGram
+Exec=BeyGram -- %U
+Icon=org.beygram.desktop
+Terminal=false
+StartupWMClass=BeyGramDesktop
+Type=Application
+Categories=Chat;Network;InstantMessaging;Qt;
+MimeType=x-scheme-handler/tg;x-scheme-handler/tonsite;x-scheme-handler/ton;
+Keywords=tg;chat;im;messaging;messenger;sms;beygram;
+Actions=quit;
+DBusActivatable=true
+SingleMainWindow=true
+X-GNOME-UsesNotifications=true
+X-GNOME-SingleWindow=true
+
+[Desktop Action quit]
+Exec=BeyGram -quit
+Name=Quit BeyGram Desktop
+Icon=application-exit

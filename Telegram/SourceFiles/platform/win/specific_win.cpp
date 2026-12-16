@@ -17,16 +17,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/platform/win/base_windows_safe_library.h"
 #include "base/platform/win/base_windows_shlobj_h.h"
 #include "base/platform/win/base_windows_winrt.h"
-#include "base/call_delayed.h"
 #include "core/version.h"
-#include "ui/boxes/confirm_box.h"
-#include "lang/lang_keys.h"
-#include "mainwindow.h"
-#include "mainwidget.h"
 #include "history/history_location_manager.h"
-#include "storage/localstorage.h"
-#include "core/application.h"
-#include "window/window_controller.h"
 #include "core/crash_reports.h"
 #include "core/version.h"
 
@@ -35,7 +27,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtGui/QDesktopServices>
 #include <QtGui/QWindow>
 
-#include <Shobjidl.h>
 #include <ShObjIdl_core.h>
 #include <shellapi.h>
 
@@ -44,19 +35,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <openssl/err.h>
 
 #include <dbghelp.h>
-#include <Shlwapi.h>
 #include <Strsafe.h>
-#include <Windowsx.h>
-#include <WtsApi32.h>
 
-#include <SDKDDKVer.h>
 
 #include <sal.h>
-#include <Psapi.h>
 #include <strsafe.h>
-#include <ObjBase.h>
 #include <propvarutil.h>
-#include <functiondiscoverykeys.h>
 #include <intsafe.h>
 #include <guiddef.h>
 #include <locale.h>
@@ -238,10 +222,11 @@ bool ManageAppLink(
 QString psAppDataPath() {
 	static const int maxFileLen = MAX_PATH * 10;
 	WCHAR wstrPath[maxFileLen];
-	if (GetEnvironmentVariable(L"APPDATA", wstrPath, maxFileLen)) {
+	const auto length = GetEnvironmentVariable(L"APPDATA", wstrPath, maxFileLen);
+	if (length > 0 && length < maxFileLen) {
 		QDir appData(QString::fromStdWString(std::wstring(wstrPath)));
 #ifdef OS_WIN_STORE
-		return appData.absolutePath() + u"/Telegram Desktop UWP/"_q;
+		return appData.absolutePath() + u"/BeyGram Desktop UWP/"_q;
 #else // OS_WIN_STORE
 		return appData.absolutePath() + '/' + AppName.utf16() + '/';
 #endif // OS_WIN_STORE
@@ -282,69 +267,9 @@ int psCleanup() {
 	return 0;
 }
 
-void psDoFixPrevious() {
-	try {
-		static const int bufSize = 4096;
-		DWORD checkType = 0;
-		DWORD checkSize = bufSize * 2;
-		WCHAR checkStr[bufSize] = { 0 };
-		HKEY newKey1 = nullptr;
-		HKEY newKey2 = nullptr;
-		HKEY oldKey1 = nullptr;
-		HKEY oldKey2 = nullptr;
-
-		const auto appId = AppId.utf16();
-		const auto newKeyStr1 = QString("Software\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\%1_is1").arg(appId).toStdWString();
-		const auto newKeyStr2 = QString("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\%1_is1").arg(appId).toStdWString();
-		const auto oldKeyStr1 = QString("SOFTWARE\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\%1_is1").arg(appId).toStdWString();
-		const auto oldKeyStr2 = QString("SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\%1_is1").arg(appId).toStdWString();
-		const auto newKeyRes1 = RegOpenKeyEx(HKEY_CURRENT_USER, newKeyStr1.c_str(), 0, KEY_READ, &newKey1);
-		const auto newKeyRes2 = RegOpenKeyEx(HKEY_CURRENT_USER, newKeyStr2.c_str(), 0, KEY_READ, &newKey2);
-		const auto oldKeyRes1 = RegOpenKeyEx(HKEY_LOCAL_MACHINE, oldKeyStr1.c_str(), 0, KEY_READ, &oldKey1);
-		const auto oldKeyRes2 = RegOpenKeyEx(HKEY_LOCAL_MACHINE, oldKeyStr2.c_str(), 0, KEY_READ, &oldKey2);
-
-		const auto existNew1 = (newKeyRes1 == ERROR_SUCCESS) && (RegQueryValueEx(newKey1, L"InstallDate", 0, &checkType, (BYTE*)checkStr, &checkSize) == ERROR_SUCCESS); checkSize = bufSize * 2;
-		const auto existNew2 = (newKeyRes2 == ERROR_SUCCESS) && (RegQueryValueEx(newKey2, L"InstallDate", 0, &checkType, (BYTE*)checkStr, &checkSize) == ERROR_SUCCESS); checkSize = bufSize * 2;
-		const auto existOld1 = (oldKeyRes1 == ERROR_SUCCESS) && (RegQueryValueEx(oldKey1, L"InstallDate", 0, &checkType, (BYTE*)checkStr, &checkSize) == ERROR_SUCCESS); checkSize = bufSize * 2;
-		const auto existOld2 = (oldKeyRes2 == ERROR_SUCCESS) && (RegQueryValueEx(oldKey2, L"InstallDate", 0, &checkType, (BYTE*)checkStr, &checkSize) == ERROR_SUCCESS); checkSize = bufSize * 2;
-
-		if (newKeyRes1 == ERROR_SUCCESS) RegCloseKey(newKey1);
-		if (newKeyRes2 == ERROR_SUCCESS) RegCloseKey(newKey2);
-		if (oldKeyRes1 == ERROR_SUCCESS) RegCloseKey(oldKey1);
-		if (oldKeyRes2 == ERROR_SUCCESS) RegCloseKey(oldKey2);
-
-		if (existNew1 || existNew2) {
-			if (existOld1) RegDeleteKey(HKEY_LOCAL_MACHINE, oldKeyStr1.c_str());
-			if (existOld2) RegDeleteKey(HKEY_LOCAL_MACHINE, oldKeyStr2.c_str());
-		}
-
-		QString userDesktopLnk, commonDesktopLnk;
-		WCHAR userDesktopFolder[MAX_PATH], commonDesktopFolder[MAX_PATH];
-		HRESULT userDesktopRes = SHGetFolderPath(0, CSIDL_DESKTOPDIRECTORY, 0, SHGFP_TYPE_CURRENT, userDesktopFolder);
-		HRESULT commonDesktopRes = SHGetFolderPath(0, CSIDL_COMMON_DESKTOPDIRECTORY, 0, SHGFP_TYPE_CURRENT, commonDesktopFolder);
-		if (SUCCEEDED(userDesktopRes)) {
-			userDesktopLnk = QString::fromWCharArray(userDesktopFolder) + "\\Telegram.lnk";
-		}
-		if (SUCCEEDED(commonDesktopRes)) {
-			commonDesktopLnk = QString::fromWCharArray(commonDesktopFolder) + "\\Telegram.lnk";
-		}
-		QFile userDesktopFile(userDesktopLnk), commonDesktopFile(commonDesktopLnk);
-		if (QFile::exists(userDesktopLnk) && QFile::exists(commonDesktopLnk) && userDesktopLnk != commonDesktopLnk) {
-			QFile::remove(commonDesktopLnk);
-		}
-	} catch (...) {
-	}
-}
-
 int psFixPrevious() {
-	__try
-	{
-		psDoFixPrevious();
-	}
-	__except(EXCEPTION_EXECUTE_HANDLER)
-	{
-		return 0;
-	}
+	// Old installers may still pass -fixprevious. Never modify Telegram's
+	// desktop shortcuts or remove a previous installation's records.
 	return 0;
 }
 
@@ -477,8 +402,8 @@ void AutostartToggle(bool enabled, Fn<void(bool)> done) {
 		silent,
 		FOLDERID_Startup,
 		L"-autostart",
-		L"Telegram autorun link.\n"
-		"You can disable autorun in Telegram settings.");
+		L"BeyGram autorun link.\n"
+		"You can disable autorun in BeyGram settings.");
 	if (done) {
 		done(enabled && success);
 	}
@@ -754,6 +679,67 @@ QString LocalizedCurrencyName(
 		: QString(reinterpret_cast<const QChar*>(name), length);
 }
 
+CoreCounts CountCores() {
+	using Info = SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX;
+	auto size = DWORD();
+	if (GetLogicalProcessorInformationEx(RelationProcessorCore, nullptr, &size)
+		|| GetLastError() != ERROR_INSUFFICIENT_BUFFER) {
+		return {};
+	}
+	auto buffer = std::vector<std::byte>(size);
+	if (!GetLogicalProcessorInformationEx(
+			RelationProcessorCore,
+			reinterpret_cast<Info*>(buffer.data()),
+			&size)) {
+		return {};
+	}
+	auto fastest = -1;
+	auto result = CoreCounts();
+	for (auto offset = DWORD(); offset < size;) {
+		const auto info = reinterpret_cast<const Info*>(
+			buffer.data() + offset);
+		if (!info->Size || info->Size > size - offset) {
+			break;
+		} else if (info->Relationship == RelationProcessorCore) {
+			const auto efficiency = int(info->Processor.EfficiencyClass);
+			++result.physical;
+			if (efficiency > fastest) {
+				fastest = efficiency;
+				result.performance = 1;
+			} else if (efficiency == fastest) {
+				++result.performance;
+			}
+		}
+		offset += info->Size;
+	}
+	return result;
+}
+
+std::vector<QString> KeyboardLanguages() {
+	auto result = std::vector<QString>();
+	const auto add = [&](HKL layout) {
+		WCHAR name[LOCALE_NAME_MAX_LENGTH] = { 0 };
+		const auto length = LCIDToLocaleName(
+			MAKELCID(LOWORD(layout), SORT_DEFAULT),
+			name,
+			LOCALE_NAME_MAX_LENGTH,
+			0);
+		if (length > 1) {
+			result.push_back(QString::fromWCharArray(name, length - 1));
+		}
+	};
+	add(GetKeyboardLayout(0));
+	const auto count = GetKeyboardLayoutList(0, nullptr);
+	if (count > 0) {
+		auto list = std::vector<HKL>(count);
+		list.resize(GetKeyboardLayoutList(count, list.data()));
+		for (const auto layout : list) {
+			add(layout);
+		}
+	}
+	return result;
+}
+
 void LaunchMaps(const Data::LocationPoint &point, Fn<void()> fail) {
 	const auto aar = base::WinRT::TryCreateInstance<
 		IApplicationAssociationRegistration
@@ -792,11 +778,11 @@ void psSendToMenu(bool send, bool silent) {
 		silent,
 		FOLDERID_SendTo,
 		L"--",
-		L"Telegram send to link.\n"
-		"You can disable send to menu item in Telegram settings.");
+		L"BeyGram send to link.\n"
+		"You can disable send to menu item in BeyGram settings.");
 }
 
-// Stub while we still support Windows 7.
+// Stubs while we still support Windows 7.
 extern "C" {
 
 STDAPI GetDpiForMonitor(
@@ -806,6 +792,14 @@ STDAPI GetDpiForMonitor(
 		_Out_ UINT *dpiY) {
 	return Dlls::GetDpiForMonitor
 		? Dlls::GetDpiForMonitor(hmonitor, dpiType, dpiX, dpiY)
+		: E_FAIL;
+}
+
+STDAPI GetScaleFactorForMonitor(
+		_In_ HMONITOR hMon,
+		_Out_ DEVICE_SCALE_FACTOR *pScale) {
+	return Dlls::GetScaleFactorForMonitor
+		? Dlls::GetScaleFactorForMonitor(hMon, pScale)
 		: E_FAIL;
 }
 

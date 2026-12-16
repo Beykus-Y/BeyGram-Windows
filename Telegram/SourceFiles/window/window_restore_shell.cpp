@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "window/window_restore_shell.h"
+#include "core/version.h"
 
 #include "base/platform/base_platform_info.h"
 #include "base/event_filter.h"
@@ -15,7 +16,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/radial_animation.h"
 #include "ui/widgets/labels.h"
 #include "ui/widgets/rp_window.h"
-#include "ui/painter.h"
 #include "window/main_window.h"
 
 #include "styles/style_window.h"
@@ -30,7 +30,7 @@ RestoreShell::RestoreShell(
 	const QString &title,
 	Core::WindowPosition position)
 : _window(base::make_unique_q<Ui::RpWindow>()) {
-	_window->setTitle(title.isEmpty() ? u"Telegram"_q : title);
+	_window->setTitle(title.isEmpty() ? QString(AppName.utf16()) : title);
 	_window->setMinimumSize(
 		QSize(st::windowShellMinWidth, st::windowShellMinHeight));
 	setupBody();

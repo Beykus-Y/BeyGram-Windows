@@ -169,55 +169,66 @@ void PortalAutostart(bool enabled, Fn<void(bool)> done) {
 					}
 					commandline.push_back("-autostart");
 
-					interface.call_request_background(
-						base::Platform::XDP::ParentWindowID(parent
-							? parent->windowHandle()
-							: nullptr),
-						GLib::Variant::new_array({
-							GLib::Variant::new_dict_entry(
-								GLib::Variant::new_string("handle_token"),
-								GLib::Variant::new_variant(
-									GLib::Variant::new_string(handleToken))),
-							GLib::Variant::new_dict_entry(
-								GLib::Variant::new_string("reason"),
-								GLib::Variant::new_variant(
-									GLib::Variant::new_string(
-										tr::lng_settings_auto_start(tr::now)
-											.toStdString()))),
-							GLib::Variant::new_dict_entry(
-								GLib::Variant::new_string("autostart"),
-								GLib::Variant::new_variant(
-									GLib::Variant::new_boolean(enabled))),
-							GLib::Variant::new_dict_entry(
-								GLib::Variant::new_string("commandline"),
-								GLib::Variant::new_variant(
-									GLib::Variant::new_strv(commandline))),
-							GLib::Variant::new_dict_entry(
-								GLib::Variant::new_string("dbus-activatable"),
-								GLib::Variant::new_variant(
-									GLib::Variant::new_boolean(false))),
-						}),
-						[=](GObject::Object, Gio::AsyncResult res) mutable {
-							auto &sandbox = Core::Sandbox::Instance();
-							sandbox.customEnterFromEventLoop([&] {
-								const auto result =
-									interface.call_request_background_finish(
-										res);
+					const auto finish = [=](
+							GObject::Object,
+							Gio::AsyncResult res) mutable {
+						auto &sandbox = Core::Sandbox::Instance();
+						sandbox.customEnterFromEventLoop([&] {
+							const auto result =
+								interface.call_request_background_finish(res);
 
-								if (!result) {
-									if (done) {
-										const auto &error = result.error();
-										Gio::DBusErrorNS_::strip_remote_error(
-											error);
-										LOG(("Portal Autostart Error: %1").arg(
-											error.message_().c_str()));
-										done(false);
-									}
-
-									request.disconnect(*signalId);
+							if (!result) {
+								if (done) {
+									const auto &error = result.error();
+									Gio::DBusErrorNS_::strip_remote_error(
+										error);
+									LOG(("Portal Autostart Error: %1").arg(
+										error.message_().c_str()));
+									done(false);
 								}
-							});
+
+								request.disconnect(*signalId);
+							}
 						});
+					};
+
+					const auto parentWindow = parent
+						? parent->windowHandle()
+						: nullptr;
+
+					base::Platform::XDP::ParentWindowID(parentWindow, [=](
+							std::string parentWindowId) mutable {
+						interface.call_request_background(
+							parentWindowId,
+							GLib::Variant::new_array({
+								GLib::Variant::new_dict_entry(
+									GLib::Variant::new_string("handle_token"),
+									GLib::Variant::new_variant(
+										GLib::Variant::new_string(
+											handleToken))),
+								GLib::Variant::new_dict_entry(
+									GLib::Variant::new_string("reason"),
+									GLib::Variant::new_variant(
+										GLib::Variant::new_string(
+											tr::lng_settings_auto_start(
+												tr::now).toStdString()))),
+								GLib::Variant::new_dict_entry(
+									GLib::Variant::new_string("autostart"),
+									GLib::Variant::new_variant(
+										GLib::Variant::new_boolean(enabled))),
+								GLib::Variant::new_dict_entry(
+									GLib::Variant::new_string("commandline"),
+									GLib::Variant::new_variant(
+										GLib::Variant::new_strv(
+											commandline))),
+								GLib::Variant::new_dict_entry(
+									GLib::Variant::new_string(
+										"dbus-activatable"),
+									GLib::Variant::new_variant(
+										GLib::Variant::new_boolean(false))),
+							}),
+							finish);
+					});
 				});
 		});
 }
@@ -235,7 +246,7 @@ bool GenerateDesktopFile(
 	DEBUG_LOG(("App Info: placing .desktop file to %1").arg(targetPath));
 	if (!QDir(targetPath).exists()) QDir().mkpath(targetPath);
 
-	const auto sourceFile = u":/misc/org.telegram.desktop.desktop"_q;
+	const auto sourceFile = u":/misc/org.beygram.desktop.desktop"_q;
 	const auto targetFile = targetPath
 		+ QGuiApplication::desktopFileName()
 		+ u".desktop"_q;
@@ -374,7 +385,7 @@ bool GenerateDesktopFile(
 		hashMd5Hex(d.constData(), d.size(), md5Hash);
 
 		if (!Core::Launcher::Instance().customWorkingDir()) {
-			QFile::remove(u"%1org.telegram.desktop._%2.desktop"_q.arg(
+			QFile::remove(u"%1org.beygram.desktop._%2.desktop"_q.arg(
 				targetPath,
 				md5Hash));
 
@@ -383,7 +394,7 @@ bool GenerateDesktopFile(
 			hashMd5Hex(exePath.constData(), exePath.size(), md5Hash);
 		}
 
-		QFile::remove(u"%1org.telegram.desktop.%2.desktop"_q.arg(
+		QFile::remove(u"%1org.beygram.desktop.%2.desktop"_q.arg(
 			targetPath,
 			md5Hash));
 	}
@@ -442,7 +453,7 @@ bool GenerateServiceFile(bool silent = false) {
 		const auto d = QFile::encodeName(QDir(cWorkingDir()).absolutePath());
 		hashMd5Hex(d.constData(), d.size(), md5Hash);
 
-		QFile::remove(u"%1org.telegram.desktop._%2.service"_q.arg(
+		QFile::remove(u"%1org.beygram.desktop._%2.service"_q.arg(
 			targetPath,
 			md5Hash));
 	}
@@ -507,13 +518,15 @@ void InstallLauncher() {
 	};
 
 	for (const auto &icon : monochromeIcons) {
+		const auto target = symbolicIcons
+			+ ApplicationIconName()
+			+ (!icon.isEmpty() ? u"-"_q + icon : QString())
+			+ u"-symbolic.svg"_q;
+		QFile::remove(target);
 		QFile::copy(
 			u":/gui/icons/tray/monochrome%1.svg"_q.arg(
 				!icon.isEmpty() ? u"_"_q + icon : QString()),
-			symbolicIcons
-				+ ApplicationIconName()
-				+ (!icon.isEmpty() ? u"-"_q + icon : QString())
-				+ u"-symbolic.svg"_q);
+			target);
 	}
 
 	QProcess::execute("update-desktop-database", {
@@ -579,6 +592,13 @@ void PortalCheckScheme(
 					callback(fail);
 				});
 		});
+}
+
+[[nodiscard]] QByteArray ReadCpuFile(const QString &path) {
+	auto file = QFile(path);
+	return file.open(QIODevice::ReadOnly)
+		? file.readAll().trimmed()
+		: QByteArray();
 }
 
 } // namespace
@@ -767,11 +787,11 @@ void start() {
 		}
 
 		if (!Core::UpdaterDisabled()) {
-			return u"org.telegram.desktop._%1"_q.arg(
+			return u"org.beygram.desktop._%1"_q.arg(
 				Core::Launcher::Instance().instanceHash().constData());
 		}
 
-		return u"org.telegram.desktop"_q;
+		return u"org.beygram.desktop"_q;
 	}());
 
 	LOG(("App ID: %1").arg(QGuiApplication::desktopFileName()));
@@ -890,6 +910,59 @@ QString LocalizedCurrencyName(
 		const QString &currency,
 		const QString &languageId) {
 	return QString();
+}
+
+CoreCounts CountCores() {
+	struct Speed {
+		int64 capacity = 0;
+		int64 frequency = 0;
+	};
+	const auto root = u"/sys/devices/system/cpu/"_q;
+	const auto cpus = QDir(root).entryList(
+		{ u"cpu[0-9]*"_q },
+		QDir::Dirs | QDir::NoDotAndDotDot);
+	auto cores = base::flat_map<QByteArray, Speed>();
+	for (const auto &cpu : cpus) {
+		const auto path = root + cpu + u'/';
+		if (ReadCpuFile(path + u"online"_q) == "0") {
+			continue;
+		}
+		auto core = ReadCpuFile(path + u"topology/core_cpus_list"_q);
+		if (core.isEmpty()) {
+			core = ReadCpuFile(path + u"topology/thread_siblings_list"_q);
+		}
+		if (core.isEmpty()) {
+			return {};
+		}
+		auto &known = cores[core];
+		known.capacity = std::max(
+			known.capacity,
+			ReadCpuFile(path + u"cpu_capacity"_q).toLongLong());
+		known.frequency = std::max(
+			known.frequency,
+			ReadCpuFile(path + u"cpufreq/cpuinfo_max_freq"_q).toLongLong());
+	}
+	const auto count = [&](int64 Speed::*field) {
+		auto fastest = int64();
+		for (const auto &[core, speed] : cores) {
+			if (speed.*field <= 0) {
+				return 0;
+			}
+			fastest = std::max(fastest, speed.*field);
+		}
+		return int(ranges::count_if(cores, [&](const auto &entry) {
+			return (entry.second.*field * 10 >= fastest * 9);
+		}));
+	};
+	const auto capacity = count(&Speed::capacity);
+	return {
+		.physical = int(cores.size()),
+		.performance = capacity ? capacity : count(&Speed::frequency),
+	};
+}
+
+std::vector<QString> KeyboardLanguages() {
+	return {};
 }
 
 void LaunchMaps(const Data::LocationPoint &point, Fn<void()> fail) {

@@ -36,7 +36,9 @@ public:
 	uint64 installationTag() const;
 	QByteArray instanceHash() const;
 
+#ifndef Q_OS_WIN
 	bool checkPortableVersionFolder();
+#endif // !Q_OS_WIN
 	bool validateCustomWorkingDir();
 	void workingFolderReady();
 	void writeDebugModeSetting();
@@ -86,10 +88,14 @@ private:
 	int _argc;
 	char **_argv;
 	QStringList _arguments;
-	BaseIntegration _baseIntegration;
+	// Never freed: background threads may still be inside a log call at exit.
+	const not_null<BaseIntegration*> _baseIntegration;
 
 	QString _initialWorkingDir;
 	QString _customWorkingDir;
+#ifdef Q_OS_WIN
+	bool _adoptLegacyProfile = false;
+#endif // Q_OS_WIN
 
 };
 

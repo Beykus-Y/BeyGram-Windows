@@ -7,21 +7,23 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "core/external_control.h"
 
+#include "base/random.h"
+#include "boxes/connection_box.h"
+#include "boxes/stacked_box_actions.h"
 #include "core/application.h"
 #include "core/core_settings.h"
-#include "boxes/connection_box.h"
 #include "main/main_domain.h"
 #include "storage/localstorage.h"
 #include "storage/storage_domain.h"
-#include "window/themes/window_theme.h"
-#include "window/window_controller.h"
 #include "ui/layers/generic_box.h"
 #include "ui/text/text_utilities.h"
 #include "ui/toast/toast.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/labels.h"
 #include "ui/vertical_list.h"
-#include "base/random.h"
+#include "window/themes/window_theme.h"
+#include "window/window_controller.h"
+
 #include "styles/style_boxes.h"
 #include "styles/style_layers.h"
 #include "styles/style_widgets.h"
@@ -76,19 +78,12 @@ void FillAutomationConfirmBox(
 	}
 
 	const auto content = box->verticalLayout();
+	Ui::AddSkip(content);
+	auto actions = Ui::StackedBoxActions(box, st::localAutomationBox);
 	for (const auto &entry : entries) {
-		Ui::AddSkip(content);
-		const auto button = content->add(
-			object_ptr<Ui::RoundButton>(
-				content,
-				rpl::single(entry.text),
-				st::defaultLightButton),
-			st::boxRowPadding,
-			style::al_justify);
-		button->setFullRadius(true);
+		const auto button = actions.add(rpl::single(entry.text));
 		button->setClickedCallback(entry.callback);
 	}
-	box->setStyle(st::localAutomationBox);
 }
 
 void RequestEnableAutomation() {
@@ -122,7 +117,7 @@ void RequestEnableAutomation() {
 		FillAutomationConfirmBox(
 			box,
 			u"An external program is trying to control "
-			u"Telegram Desktop over the local socket — read open "
+			u"BeyGram Desktop over the local socket — read open "
 			u"windows and activate them, change the proxy, the theme "
 			u"and lock the app.\n\nEnable local "
 			u"automation? While it is on, anything running under your "
@@ -601,7 +596,7 @@ QByteArray HandleExternalControl(const QString &command) {
 		}
 		RequestEnableAutomation();
 		return Error(u"local automation is disabled — confirm in the "
-			u"Telegram window to enable"_q);
+			u"BeyGram window to enable"_q);
 	} else if (command == u"automation-off"_q) { // TEMP test helper.
 		Core::App().settings().writePref<bool>(kAutomationKey, false);
 		auto object = QJsonObject();

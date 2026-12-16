@@ -152,7 +152,7 @@ private:
 };
 
 [[nodiscard]] QString ArchiveDirectory() {
-	return QDir::tempPath() + u"/tdarchive"_q;
+	return QDir::tempPath() + u"/beygram_archive"_q;
 }
 
 [[nodiscard]] QString ArchiveFileTemplate() {
