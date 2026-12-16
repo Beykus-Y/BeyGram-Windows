@@ -698,11 +698,33 @@ struct Edit {
 	settings.addFromSerialized(input, kWriterVersion);
 	return FirstFailure({
 		ExpectSize("five accents input", input, 48),
+		ExpectFourAccents(settings),
+		ExpectBytes("five accents resave", settings.serialize(), Resaved({
+			{ kAccentColors, Hex(kFourAccents) },
+			{ kTabbedSelector, Int32(1) },
+			{ kThirdSectionInfo, Int32(0) },
+			{ kTrayIcon, Int32(0) },
+		})),
+	});
+}
+
+[[nodiscard]] QString CheckNineAccentsRejected() {
+	const auto input = Hex(""
+		"0000004c" "00000009"
+		"00000000ff030201" "00000001ff060504"
+		"00000002ff090807" "00000003ff0c0b0a"
+		"00000000ff0f0e0d" "00000001ff121110"
+		"00000002ff151413" "00000003ff181716"
+		"00000004ff1b1a19");
+	auto settings = Core::Settings();
+	settings.addFromSerialized(input, kWriterVersion);
+	return FirstFailure({
+		ExpectSize("nine accents input", input, 80),
 		ExpectText(
-			"five accents",
+			"nine accents",
 			AccentChannels(settings),
 			u"none none none none"_q),
-		ExpectBytes("five accents resave", settings.serialize(), Default()),
+		ExpectBytes("nine accents resave", settings.serialize(), Default()),
 	});
 }
 
@@ -710,6 +732,7 @@ struct Edit {
 	return FirstFailure({
 		CheckFourAccentsOnly(),
 		CheckFiveAccentsOnly(),
+		CheckNineAccentsRejected(),
 	});
 }
 
@@ -1068,7 +1091,7 @@ struct Edit {
 		{ "read.out-of-range-numbers", CheckReadOutOfRangeNumbers },
 		{ "read.enum-bounds", CheckReadEnumBounds },
 		{ "read.empty-and-repeated", CheckReadEmptyAndRepeated },
-		{ "prefix.accent-only-four-vs-five-colors", CheckPrefixAccentOnly },
+		{ "prefix.accent-only-four-five-and-nine-colors", CheckPrefixAccentOnly },
 		{ "prefix.164-columns-absent", CheckPrefixColumnsAbsent },
 		{ "prefix.196-clean-end-vs-198-truncation", CheckPrefixCleanEnd },
 		{ "prefix.500-tray", CheckPrefixTray },

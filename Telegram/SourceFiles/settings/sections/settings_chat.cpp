@@ -1802,6 +1802,257 @@ void SetupChatListQuickAction(
 	Ui::AddSkip(container);
 }
 
+namespace {
+
+class BeyGramColorChoiceRow final : public Ui::RpWidget {
+public:
+	BeyGramColorChoiceRow(
+		QWidget *parent,
+		std::vector<QColor> colors,
+		std::optional<QColor> selected,
+		Fn<void(std::optional<QColor>)> changed)
+	: Ui::RpWidget(parent)
+	, _colors(std::move(colors))
+	, _selected(selected ? std::make_optional(selected->toRgb()) : std::nullopt)
+	, _changed(std::move(changed)) {
+		setMouseTracking(true);
+		setCursor(style::cur_pointer);
+	}
+
+protected:
+	int resizeGetHeight(int newWidth) override {
+		return 42;
+	}
+
+	void paintEvent(QPaintEvent *e) override {
+		auto p = QPainter(this);
+		auto hq = PainterHighQualityEnabler(p);
+		const auto swatch = 26;
+		const auto gap = 8;
+		const auto chip = 72;
+		const auto count = int(_colors.size());
+		const auto total = count * swatch
+			+ std::max(count - 1, 0) * gap
+			+ (count ? gap : 0)
+			+ chip;
+		auto x = std::max((width() - total) / 2, 0);
+		const auto y = (height() - swatch) / 2;
+		p.setPen(Qt::NoPen);
+		const auto selectedColor = [&]() -> std::optional<QRgb> {
+			return _selected
+				? std::make_optional(_selected->rgba())
+				: std::nullopt;
+		}();
+		for (const auto &color : _colors) {
+			const auto isSelected = (selectedColor
+				&& *selectedColor == color.toRgb().rgba());
+			p.save();
+			p.translate(x, y);
+			PaintRoundColorButton(p, swatch, color, isSelected ? 1. : 0.);
+			p.restore();
+			x += swatch + gap;
+		}
+		const auto defaultSelected = !_selected.has_value();
+		const auto chipRect = QRectF(x, y, chip, swatch);
+		if (defaultSelected) {
+			p.setPen(Qt::NoPen);
+			p.setBrush(st::windowActiveTextFg->c);
+		} else {
+			p.setPen(QPen(st::windowActiveTextFg->c, 1.));
+			p.setBrush(Qt::NoBrush);
+		}
+		p.drawRoundedRect(chipRect, swatch / 2., swatch / 2.);
+		p.setFont(st::normalFont);
+		p.setPen(defaultSelected
+			? st::boxBg->c
+			: st::windowActiveTextFg->c);
+		p.drawText(chipRect, Qt::AlignCenter, _defaultText);
+	}
+
+	void mouseReleaseEvent(QMouseEvent *e) override {
+		const auto pos = e->position().toPoint();
+		const auto swatch = 26;
+		const auto gap = 8;
+		const auto chip = 72;
+		const auto count = int(_colors.size());
+		const auto total = count * swatch
+			+ std::max(count - 1, 0) * gap
+			+ (count ? gap : 0)
+			+ chip;
+		const auto x = std::max((width() - total) / 2, 0);
+		const auto y = (height() - swatch) / 2;
+		const auto rowRect = QRect(0, y, width(), swatch);
+		if (!rowRect.contains(pos)) {
+			return;
+		}
+		auto left = x;
+		for (const auto &color : _colors) {
+			if (QRect(left, y, swatch, swatch).contains(pos)) {
+				_selected = color.toRgb();
+				update();
+				_changed(_selected);
+				return;
+			}
+			left += swatch + gap;
+		}
+		if (QRect(left, y, chip, swatch).contains(pos)) {
+			_selected = std::nullopt;
+			update();
+			_changed(std::nullopt);
+		}
+	}
+
+private:
+	std::vector<QColor> _colors;
+	std::optional<QColor> _selected;
+	Fn<void(std::optional<QColor>)> _changed;
+	QString _defaultText = tr::lng_settings_beygram_default(tr::now);
+
+};
+
+[[nodiscard]] Window::Theme::EmbeddedType CurrentBeyGramEmbedded() {
+	return Window::Theme::CurrentEmbeddedType().value_or(
+		Window::Theme::EmbeddedType::Default);
+}
+
+[[nodiscard]] Ui::BeyGram::ContrastIssues BeyGramIssues(
+		const Ui::BeyGram::AppearanceOverrides &overrides) {
+	const auto resolved = Window::Theme::BeyGramResolvedTokens(
+		CurrentBeyGramEmbedded(),
+		overrides);
+	return Ui::BeyGram::GetContrastIssues(
+		resolved,
+		overrides.outgoingBubbleColor,
+		overrides.messageTextColor,
+		overrides.messageTimeColor);
+}
+
+void ApplySavedBeyGramAppearance() {
+	const auto background = Window::Theme::Background();
+	const auto &object = background->themeObject();
+	const auto path = object.pathAbsolute;
+	if (object.cloud.id
+		|| background->editingTheme()
+		|| !Window::Theme::IsEmbeddedTheme(path)) {
+		return;
+	}
+	Window::Theme::ApplyDefaultWithPath(path);
+	Window::Theme::KeepApplied();
+}
+
+void ShowBeyGramCustomColorsBox() {
+	if (Window::Theme::Background()->editingTheme()) {
+		Ui::show(Box([=](not_null<Ui::GenericBox*> box) {
+			box->addRow(object_ptr<Ui::FlatLabel>(
+				box,
+				tr::lng_theme_editor_cant_change_theme(tr::now),
+				st::boxLabel));
+			box->addButton(tr::lng_box_ok(), [=] { box->closeBox(); });
+		}));
+		return;
+	}
+	Ui::show(Box([=](not_null<Ui::GenericBox*> box) {
+		box->setTitle(tr::lng_settings_beygram_custom_colors());
+		const auto draft = std::make_shared<Ui::BeyGram::AppearanceOverrides>(
+			Window::Theme::BeyGramAppearanceOverrides());
+		const auto dark = (st::boxBg->c.lightness() < 128);
+		auto warning = object_ptr<Ui::FlatLabel>(
+			box,
+			QString(),
+			st::boxLabel);
+		const auto warningRaw = warning.data();
+		warningRaw->setTextColorOverride(st::attentionButtonFg->c);
+		const auto refreshWarning = [=] {
+			const auto issues = BeyGramIssues(*draft);
+			warningRaw->setText(!issues.any()
+				? QString()
+				: issues.bubbleText
+				? tr::lng_settings_beygram_warning_bubble(tr::now)
+				: issues.messageColour
+				? tr::lng_settings_beygram_warning_message(tr::now)
+				: tr::lng_settings_beygram_warning_accent(tr::now));
+		};
+		const auto addChoice = [&](
+				const QString &title,
+				std::vector<QColor> colors,
+				std::optional<QColor> selected,
+				Fn<void(std::optional<QColor>)> assign) {
+			box->addRow(object_ptr<Ui::FlatLabel>(
+				box,
+				title,
+				st::boxLabel));
+			box->addRow(object_ptr<BeyGramColorChoiceRow>(
+				box,
+				std::move(colors),
+				std::move(selected),
+				[=](std::optional<QColor> color) {
+					assign(color);
+					refreshWarning();
+				}));
+		};
+		addChoice(
+			tr::lng_settings_beygram_accent(tr::now),
+			Ui::BeyGram::AccentChoices(),
+			draft->accentColor,
+			[=](std::optional<QColor> color) { draft->accentColor = color; });
+		addChoice(
+			tr::lng_settings_beygram_outgoing(tr::now),
+			Ui::BeyGram::BubbleChoices(),
+			draft->outgoingBubbleColor,
+			[=](std::optional<QColor> color) {
+				draft->outgoingBubbleColor = color;
+			});
+		addChoice(
+			tr::lng_settings_beygram_message_text(tr::now),
+			Ui::BeyGram::TextChoices(dark),
+			draft->messageTextColor,
+			[=](std::optional<QColor> color) {
+				draft->messageTextColor = color;
+			});
+		addChoice(
+			tr::lng_settings_beygram_message_time(tr::now),
+			Ui::BeyGram::TimeChoices(dark),
+			draft->messageTimeColor,
+			[=](std::optional<QColor> color) {
+				draft->messageTimeColor = color;
+			});
+		box->addRow(std::move(warning));
+		const auto note = box->addRow(object_ptr<Ui::FlatLabel>(
+			box,
+			tr::lng_settings_beygram_custom_colors_note(tr::now),
+			st::boxLabel));
+		note->setTextColorOverride(st::windowSubTextFg->c);
+		const auto reset = box->addRow(
+			object_ptr<Ui::LinkButton>(
+				box,
+				tr::lng_settings_beygram_reset_colors(tr::now),
+				st::settingsLink),
+			st::boxRowPadding,
+			style::al_center);
+		reset->setClickedCallback([=] {
+			const auto empty = Ui::BeyGram::AppearanceOverrides();
+			Window::Theme::SaveBeyGramAppearanceOverrides(empty);
+			ApplySavedBeyGramAppearance();
+			box->closeBox();
+		});
+		refreshWarning();
+		box->addButton(tr::lng_settings_save(), [=] {
+			const auto issues = BeyGramIssues(*draft);
+			if (issues.blocking()) {
+				refreshWarning();
+				return;
+			}
+			Window::Theme::SaveBeyGramAppearanceOverrides(*draft);
+			ApplySavedBeyGramAppearance();
+			box->closeBox();
+		});
+		box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
+		box->setWidth(st::boxWidth);
+	}));
+}
+
+} // namespace
+
 void SetupDefaultThemes(
 		not_null<Window::Controller*> window,
 		not_null<Ui::VerticalLayout*> container,
@@ -1843,8 +2094,16 @@ void SetupDefaultThemes(
 
 	const auto apply = [=](const Scheme &scheme) {
 		const auto isNight = [](const Scheme &scheme) {
-			const auto type = scheme.type;
-			return (type != Type::DayBlue) && (type != Type::Default);
+			switch (scheme.type) {
+			case Type::Default:
+			case Type::DayBlue:
+				return false;
+			case Type::Night:
+			case Type::NightGreen:
+			case Type::BeyGramAmoled:
+				return true;
+			}
+			return false;
 		};
 		const auto currentlyIsCustom = (chosen() == Type(-1))
 			&& !Background()->themeObject().cloud.id;
@@ -1891,6 +2150,8 @@ void SetupDefaultThemes(
 		result->addClickHandler([=] {
 			schemeClicked(scheme, result->clickModifiers());
 		});
+		result->setAllowTextLines(2);
+		result->setTextBreakEverywhere();
 		weak->setUpdateCallback([=] { result->update(); });
 		checks.emplace(scheme.type, weak);
 		return result;
@@ -1992,7 +2253,7 @@ void SetupDefaultThemes(
 	}
 	block->resize(block->width(), buttons[0]->height());
 	block->widthValue(
-	) | rpl::on_next([buttons = std::move(buttons)](int width) {
+	) | rpl::on_next([buttons = std::move(buttons), block](int width) {
 		Expects(!buttons.empty());
 
 		const auto padding = st::settingsButtonNoIcon.padding;
@@ -2013,11 +2274,14 @@ void SetupDefaultThemes(
 		const auto fullSkips = width - count * single;
 		const auto skip = fullSkips / float64(skips);
 		auto left = padding.left() + 0.;
+		auto maxHeight = 0;
 		for (const auto button : buttons) {
 			button->resizeToWidth(single);
 			button->moveToLeft(int(base::SafeRound(left)), 0);
+			maxHeight = std::max(maxHeight, button->height());
 			left += button->width() + skip;
 		}
+		block->resize(block->width(), maxHeight);
 	}, block->lifetime());
 
 	palette->selected(
@@ -2049,6 +2313,16 @@ void SetupDefaultThemes(
 		}
 		apply(*scheme);
 	}, container->lifetime());
+
+	const auto customColors = AddButtonWithLabel(
+		container,
+		tr::lng_settings_beygram_custom_colors(),
+		rpl::single(tr::lng_settings_beygram_custom_colors_summary(tr::now)),
+		st::settingsButton,
+		{ &st::menuIconPalette });
+	customColors->setClickedCallback([] {
+		ShowBeyGramCustomColorsBox();
+	});
 
 	Ui::AddSkip(container);
 }

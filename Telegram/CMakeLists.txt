@@ -2599,6 +2599,10 @@ PRIVATE
     ui/boxes/emoji_stake_box.h
     ui/boxes/peer_qr_box.cpp
     ui/boxes/peer_qr_box.h
+    ui/beygram/beygram_appearance.cpp
+    ui/beygram/beygram_appearance.h
+    ui/beygram/beygram_theme.cpp
+    ui/beygram/beygram_theme.h
     ui/chat/attach/attach_item_single_file_preview.cpp
     ui/chat/attach/attach_item_single_file_preview.h
     ui/chat/attach/attach_item_single_media_preview.cpp

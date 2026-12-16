@@ -71,6 +71,21 @@ def silhouette(mark, size, margin=0.04, blur=0.0):
     return white
 
 
+def mono_mask(mark, size, margin=0.04, blur=0.0):
+    """Opaque black/white mask for Telegram's MonoIcon style icons.
+
+    MonoIcon::colorizeImage() reads the first colour byte as opacity for
+    non-alpha icon masks, so transparent-white RGBA images become solid
+    squares. Upstream style icons use opaque black backgrounds with white
+    marks instead.
+    """
+    mark = fit(mark, size, margin)
+    alpha = mark.getchannel("A")
+    if blur:
+        alpha = alpha.filter(ImageFilter.GaussianBlur(blur))
+    return Image.merge("RGB", (alpha, alpha, alpha))
+
+
 def save_png(image, path):
     path.parent.mkdir(parents=True, exist_ok=True)
     image.save(path, "PNG", optimize=True)
@@ -144,14 +159,14 @@ def main():
     # Login cover: a white B watermark, tinted by introCoverPlaneTop.
     for scale, suffix in ((1, ""), (2, "@2x"), (3, "@3x")):
         save_png(
-            silhouette(mark, 96 * scale, margin=0.04),
+            mono_mask(mark, 96 * scale, margin=0.04),
             ICONS / f"intro_beygram_logo{suffix}.png",
         )
 
     # QR login centre: white mark on the accent circle.
     for scale, suffix in ((1, ""), (2, "@2x"), (3, "@3x")):
         save_png(
-            silhouette(mark, 35 * scale, margin=0.06),
+            mono_mask(mark, 35 * scale, margin=0.06),
             ICONS / f"intro_qr_plane{suffix}.png",
         )
 

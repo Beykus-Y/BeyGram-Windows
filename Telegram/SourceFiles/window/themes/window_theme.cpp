@@ -1147,14 +1147,30 @@ void ChatBackground::setTestingDefaultTheme() {
 
 void ChatBackground::applyDefaultThemeAccentColorizer() {
 	const auto colorizer = ColorizerForTheme(QString());
-	style::main_palette::reset(colorizer);
-	if (colorizer) {
-		auto reference = style::palette();
-		reference.finalize();
-		Ui::EnsureBubblesReadable(*style::main_palette::get(), {
-			.dark = Ui::IsDarkPalette(reference),
-			.reference = &reference,
-		});
+	const auto content = ReadPaletteContent(
+		EmbeddedPaletteResource(EmbeddedType::Default));
+	auto instance = Instance();
+	if (content
+		&& LoadTheme(
+			*content,
+			colorizer,
+			std::nullopt,
+			nullptr,
+			&instance,
+			true)) {
+		ApplyBeyGramOverrides(instance.palette, EmbeddedType::Default);
+		style::main_palette::apply(instance.palette);
+	} else {
+		style::main_palette::reset(colorizer);
+		if (colorizer) {
+			auto reference = style::palette();
+			reference.finalize();
+			Ui::EnsureBubblesReadable(*style::main_palette::get(), {
+				.dark = Ui::IsDarkPalette(reference),
+				.reference = &reference,
+			});
+		}
+		ApplyBeyGramOverridesToCurrent(EmbeddedType::Default);
 	}
 	saveAdjustableColors();
 }
@@ -1357,7 +1373,11 @@ std::optional<EmbeddedType> CurrentEmbeddedType() {
 }
 
 bool Initialize(Saved &&saved) {
+	const auto savedPath = saved.object.pathAbsolute;
 	if (InitializeFromSaved(std::move(saved))) {
+		if (const auto type = EmbeddedTypeForPath(savedPath)) {
+			ApplyBeyGramOverridesToCurrent(*type);
+		}
 		Background()->setThemeObject(saved.object);
 		return true;
 	}
@@ -1549,13 +1569,19 @@ bool LoadFromFile(
 	if (outContent) {
 		*outContent = content;
 	}
-	return LoadTheme(
+	const auto loaded = LoadTheme(
 		content,
 		ColorizerForTheme(path),
 		std::nullopt,
 		outCache,
 		out,
 		true);
+	if (loaded) {
+		if (const auto type = EmbeddedTypeForPath(path)) {
+			ApplyBeyGramOverrides(out->palette, *type);
+		}
+	}
+	return loaded;
 }
 
 bool LoadFromFile(
@@ -1568,7 +1594,13 @@ bool LoadFromFile(
 	if (outContent) {
 		*outContent = content;
 	}
-	return LoadTheme(content, colorizer, std::nullopt, outCache, out);
+	const auto loaded = LoadTheme(content, colorizer, std::nullopt, outCache, out);
+	if (loaded) {
+		if (const auto type = EmbeddedTypeForPath(path)) {
+			ApplyBeyGramOverrides(out->palette, *type);
+		}
+	}
+	return loaded;
 }
 
 bool LoadFromContent(
