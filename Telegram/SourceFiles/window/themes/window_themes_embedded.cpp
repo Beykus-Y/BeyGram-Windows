@@ -12,12 +12,17 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/core_settings.h"
 #include "data/data_wall_paper.h"
 #include "lang/lang_keys.h"
+#include "settings.h"
 #include "storage/serialize_common.h"
 #include "ui/beygram/beygram_theme.h"
 #include "ui/chat/chat_theme.h"
 #include "ui/style/style_palette_colorizer.h"
 #include "window/themes/window_theme.h"
 
+#include <QtCore/QDir>
+#include <QtCore/QFile>
+#include <QtCore/QJsonDocument>
+#include <QtCore/QJsonObject>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QPalette>
 
@@ -441,6 +446,123 @@ QString EmbeddedPaletteResource(EmbeddedType type) {
 	return i->path;
 }
 
+std::optional<EmbeddedType> EmbeddedTypeForPath(const QString &path) {
+	if (path.isEmpty()) {
+		return EmbeddedType::Default;
+	}
+	const auto schemes = EmbeddedThemes();
+	const auto i = ranges::find(schemes, path, &EmbeddedScheme::path);
+	return (i != end(schemes))
+		? std::make_optional(i->type)
+		: std::nullopt;
+}
+
+namespace {
+
+[[nodiscard]] QString BeyGramAppearanceStorePath() {
+	return cWorkingDir() + u"tdata/beygram-appearance.json"_q;
+}
+
+[[nodiscard]] bool IsBeyGramDarkEmbedded(EmbeddedType type) {
+	return (type == EmbeddedType::Night)
+		|| (type == EmbeddedType::NightGreen)
+		|| (type == EmbeddedType::BeyGramAmoled);
+}
+
+[[nodiscard]] Ui::BeyGram::ColorTokens ResolvedTokens(
+		EmbeddedType type,
+		const Ui::BeyGram::AppearanceOverrides &overrides) {
+	return Ui::BeyGram::WithOverrides(
+		TokensForEmbedded(type),
+		overrides.accentColor,
+		overrides.outgoingBubbleColor,
+		IsBeyGramDarkEmbedded(type),
+		overrides.messageTextColor,
+		overrides.messageTimeColor);
+}
+
+[[nodiscard]] Ui::BeyGram::AppearanceOverrides &BeyGramAppearanceCache() {
+	static auto loaded = false;
+	static auto cached = Ui::BeyGram::AppearanceOverrides();
+	if (!loaded) {
+		loaded = true;
+		auto file = QFile(BeyGramAppearanceStorePath());
+		if (file.open(QIODevice::ReadOnly)) {
+			const auto document = QJsonDocument::fromJson(file.readAll());
+			if (document.isObject()) {
+				cached = Ui::BeyGram::FromJson(document.object());
+			}
+		}
+	}
+	return cached;
+}
+
+} // namespace
+
+Ui::BeyGram::AppearanceOverrides BeyGramAppearanceOverrides() {
+	return BeyGramAppearanceCache();
+}
+
+Ui::BeyGram::ColorTokens BeyGramResolvedTokens(
+		EmbeddedType type,
+		const Ui::BeyGram::AppearanceOverrides &overrides) {
+	return ResolvedTokens(type, overrides);
+}
+
+bool SaveBeyGramAppearanceOverrides(
+		const Ui::BeyGram::AppearanceOverrides &overrides) {
+	const auto path = BeyGramAppearanceStorePath();
+	const auto directory = path.left(path.lastIndexOf('/'));
+	if (!directory.isEmpty() && !QDir().mkpath(directory)) {
+		return false;
+	}
+	auto file = QFile(path);
+	if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+		return false;
+	}
+	const auto document = QJsonDocument(Ui::BeyGram::ToJson(overrides));
+	if (file.write(document.toJson(QJsonDocument::Indented)) < 0) {
+		return false;
+	}
+	file.close();
+	BeyGramAppearanceCache() = overrides;
+	return true;
+}
+
+void ApplyBeyGramOverrides(style::palette &palette, EmbeddedType type) {
+	const auto overrides = BeyGramAppearanceOverrides();
+	if (overrides.empty()) {
+		return;
+	}
+	const auto resolved = ResolvedTokens(type, overrides);
+	for (const auto &entry : Ui::BeyGram::OverridePaletteColors(resolved)) {
+		palette.setColor(
+			QLatin1String(entry.key.constData(), entry.key.size()),
+			entry.color);
+	}
+}
+
+void ApplyBeyGramOverridesToCurrent(EmbeddedType type) {
+	const auto overrides = BeyGramAppearanceOverrides();
+	if (overrides.empty()) {
+		return;
+	}
+	const auto resolved = ResolvedTokens(type, overrides);
+	for (const auto &entry : Ui::BeyGram::OverridePaletteColors(resolved)) {
+		auto r = 0;
+		auto g = 0;
+		auto b = 0;
+		auto a = 0;
+		entry.color.getRgb(&r, &g, &b, &a);
+		style::main_palette::setColor(
+			QLatin1String(entry.key.constData(), entry.key.size()),
+			uchar(r),
+			uchar(g),
+			uchar(b),
+			uchar(a));
+	}
+}
+
 Fn<void(style::palette&)> PreparePaletteCallback(
 		bool dark,
 		std::optional<QColor> accent) {
@@ -501,6 +623,7 @@ std::unique_ptr<style::palette> PrepareEmbeddedPalette(
 	Assert(loaded);
 	result->finalize();
 	*result = instance.palette;
+	ApplyBeyGramOverrides(*result, type);
 	return result;
 }
 

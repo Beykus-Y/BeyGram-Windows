@@ -7,6 +7,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "ui/beygram/beygram_appearance.h"
+
+#include <optional>
+
 namespace style {
 struct colorizer;
 class palette;
@@ -67,6 +71,19 @@ void Colorize(
 [[nodiscard]] std::vector<EmbeddedScheme> EmbeddedThemes();
 [[nodiscard]] std::vector<QColor> DefaultAccentColors(EmbeddedType type);
 [[nodiscard]] QString EmbeddedPaletteResource(EmbeddedType type);
+[[nodiscard]] std::optional<EmbeddedType> EmbeddedTypeForPath(
+	const QString &path);
+
+// BeyGram Android Appearance -> Custom colours: a sidecar JSON store and
+// palette overlay applied on top of embedded BeyGram themes.
+[[nodiscard]] Ui::BeyGram::AppearanceOverrides BeyGramAppearanceOverrides();
+[[nodiscard]] Ui::BeyGram::ColorTokens BeyGramResolvedTokens(
+	EmbeddedType type,
+	const Ui::BeyGram::AppearanceOverrides &overrides);
+bool SaveBeyGramAppearanceOverrides(
+	const Ui::BeyGram::AppearanceOverrides &overrides);
+void ApplyBeyGramOverrides(style::palette &palette, EmbeddedType type);
+void ApplyBeyGramOverridesToCurrent(EmbeddedType type);
 
 [[nodiscard]] Fn<void(style::palette&)> PreparePaletteCallback(
 	bool dark,

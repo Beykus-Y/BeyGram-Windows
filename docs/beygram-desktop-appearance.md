@@ -93,15 +93,47 @@ These are deliberate desktop choices, not a phone layout copy:
   licence/attribution decision is tracked as a follow-up rather than copying
   the phone font silently.
 
+## Ported Android feature: Custom colours
+
+The first Android feature port beyond the palette engine is **Appearance →
+Custom colours** (`ui/screens/theme/AppearanceCustomColorsScreen.kt`,
+`data/appearance/AppearanceConfig.kt`, `ThemeOverrides.kt`). Desktop exposes
+it as **Settings → Themes → Custom colours** rather than copying the phone
+page:
+
+- Fixed swatch rows ported from Android: 8 accent colours, 9 outgoing-bubble
+  colours, light/dark message-text choices and light/dark time choices, plus
+  a **Default** chip per row (or click the selected swatch again) to clear
+  that role.
+- The same contrast rules block Apply: unreadable message text/time on the
+  bubbles and an unreadable picked outgoing bubble are errors; a low-contrast
+  accent is a warning only. The warning text is shown live in the box.
+- Choices persist in the desktop sidecar `tdata/beygram-appearance.json`
+  (tolerant JSON decode, damaged entries fall back to the theme). They overlay
+  all five built-in BeyGram themes, including selected bubbles, links, ticks,
+  service sender names, file bubbles and unread badges, while cloud and custom
+  themes keep their own palette until a BeyGram theme is selected.
+- **Reset custom colours** clears the sidecar and reapplies the current
+  embedded theme immediately. Apply re-applies the active theme without a
+  restart and keeps the existing desktop theme picker, accent picker and
+  theme editor untouched.
+- Validation lives in the isolated Qt module
+  `Telegram/SourceFiles/ui/beygram/beygram_appearance.{h,cpp}`
+  (`OverridePaletteColors`, `GetContrastIssues`, JSON codec, swatches) and is
+  covered by `tools/beygram/test_beygram_appearance.cpp` and
+  `beygram/build/test_beygram_custom_colors.py`. The palette overlay keys are
+  checked against `beygram/theme/palette_keys.txt` so a typo cannot silently
+  disappear.
+
 ## Scope limits and follow-ups
 
-- Custom per-colour bubble/text/time editor from Android is not ported as UI
-  yet; the token engine supports those overrides and has tests for them, and
-  Telegram's existing accent picker and theme editor stay available.
 - Material You/system wallpaper colours are not resolved on desktop; Warm is
   the default and the five built-in themes above are explicit.
 - Cloud and user-imported themes continue to use Telegram's theme pipeline on
-  top of the Warm base palette.
+  top of the Warm base palette; custom colour overrides do not rewrite them.
+- Other Android functional areas (BG Mix/Beat/Rhythm/Wave/Canvas/Lyrics,
+  Yandex Music, Stealth, trigger words, equalizer, BG Speech) are separate
+  ports and are not folded into this appearance PR.
 
 ## Verification and acceptance matrix
 
@@ -115,12 +147,20 @@ Automated checks (run on Linux):
 - `beygram/build/test_beygram_appearance_wiring.py` — theme slots, picker
   labels, default-palette hook, generated resources, qrc, build targets and
   the accent serialization bound.
+- `beygram/build/test_beygram_custom_colors.py` — Android swatches, JSON
+  sidecar, palette-overlay keys checked against the 587-key snapshot, UI
+  wiring, language keys and build targets.
 - `tools/beygram/run_beygram_theme_test.py` — compiles the real C++ token
   module and test binary with Qt 6 Gui and runs the Android mirrored tests
   (716 checks passed locally with Qt 6.11).
+- `tools/beygram/run_beygram_appearance_test.py` — compiles
+  `beygram_theme.cpp` + `beygram_appearance.cpp` + the C++ custom colours
+  test and runs override readability, contrast checks, swatches, JSON
+  round-trip/tolerance and palette overlay assertions (`All custom appearance
+  checks passed` locally).
 - `python3 beygram/theme/generate_theme.py --check` — generated files are
   current.
-- Full repository Python discovery: 50 tests passed (existing 22 plus the
+- Full repository Python discovery: 55 tests passed (existing 22 plus the
   new appearance checks). Repository workflow checks are expected to run the
   same discovery; the Windows package/cold-start gate remains blocked.
 
