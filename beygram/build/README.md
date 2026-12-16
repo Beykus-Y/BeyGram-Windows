@@ -21,3 +21,9 @@ The expected directory layout is the upstream one:
 Preparing dependencies is done once with `Telegram\build\prepare\win.bat`. The
 script then configures CMake with `DESKTOP_APP_DISABLE_AUTOUPDATE=ON` so the
 official Telegram Desktop updater can never replace `BeyGram.exe`.
+
+GitHub Actions builds and publishes are manual `workflow_dispatch` runs on
+`DEV` in `.github/workflows/windows.yml`: choose `mode=build` to produce an
+artifact, or `mode=publish` with the successful build `build_run_id` to
+release that artifact without rebuilding. Windows PR checks also run the
+verified host prerequisites and commit-headroom tests.

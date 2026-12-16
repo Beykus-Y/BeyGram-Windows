@@ -179,11 +179,19 @@ dist/BeyGram-win64-portable.zip. Extract it into an empty folder and run
 BeyGram.exe. It does not import Telegram Desktop data or use Telegram's
 updater.
 
-On a push to DEV, GitHub Actions builds the exact SHA, checks the ZIP, and
-cold-starts it with a new profile and no account. A successful upload is
-published as desktop-dev-<run number> with SHA256SUMS.txt. The Windows build
-requires repository secrets BEYGRAM_API_ID and BEYGRAM_API_HASH. A missing
-secret fails the build; the public test credentials are not used in CI.
+Windows packages are built only by a manual GitHub Actions run on the `DEV`
+branch (`BeyGram Desktop Windows DEV` -> Run workflow -> `mode=build`). The
+run checks out the exact SHA, builds and checks the ZIP, cold-starts it with a
+new profile and no account, and uploads the verified package artifact plus its
+promotion receipt. Pushing to `DEV` does not start a build or publish.
+
+To release a completed build without rebuilding, start a manual run on `DEV`
+with `mode=publish` and `build_run_id` set to the successful build run ID. It
+downloads that run's immutable artifact, verifies its checksum and build stamp,
+and publishes `desktop-dev-<build run number>` with `SHA256SUMS.txt` (plus the
+signed update manifest when DEV OTA is enabled). The Windows build requires
+repository secrets `BEYGRAM_API_ID` and `BEYGRAM_API_HASH`. A missing secret
+fails the build; the public test credentials are not used in CI.
 
 The GitHub OTA client remains off in manual packages. Set the repository
 variable BEYGRAM_OTA_DEV_ENABLED=true only after the client is merged and
@@ -232,10 +240,12 @@ An English Visual Studio language pack avoids the workaround.
 ## DEV promotion review
 
 The main PR's read-only `Exact Windows DEV promotion evidence` job requires
-successful packaging and cold start from a trusted DEV push on the exact
-reviewed head and an identical proposed merge tree. It compares the
-prerelease tag, ZIP size and SHA-256, and the actual published checksum file
-against a receipt from that exact Windows run and attempt, produced after
-smoke. The GitHub receipt artifact expires after 30 days. If the Windows run
-is still pending, rerun the evidence check after the trusted DEV build
-finishes. Draft reviews and the read-only check do not publish or enable OTA.
+successful manual packaging and cold start from a trusted `DEV`
+`workflow_dispatch` run on the exact reviewed head and an identical proposed
+merge tree, plus a published release matching its build receipt. It compares
+the prerelease tag, ZIP size and SHA-256, and the actual published checksum
+file against a receipt from that exact Windows run and attempt, produced after
+smoke. The GitHub receipt artifact expires after 30 days. If no manual Windows
+build run exists yet, start one on `DEV` (`mode=build`), then publish it
+(`mode=publish`). Draft reviews and the read-only check do not publish or
+enable OTA.

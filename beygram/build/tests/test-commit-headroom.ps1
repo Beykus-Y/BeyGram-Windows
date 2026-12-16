@@ -49,10 +49,15 @@ function Test-BeygramGuard {
 }
 Assert-BeygramSpikeTrue (Test-BeygramGuard -Overrides @{}) 'The DEV push guard context was rejected.'
 Assert-BeygramSpikeTrue (Test-BeygramGuard -Overrides @{
+    EventName = 'workflow_dispatch'; RefName = 'DEV'; BaseRef = ''; HeadRepository = '' }) 'The manual DEV dispatch guard context was rejected.'
+Assert-BeygramSpikeTrue (Test-BeygramGuard -Overrides @{
     EventName = 'pull_request'; RefName = '7/merge'; BaseRef = 'DEV'
     HeadRepository = 'Beykus-Y/BeyGram-Windows' }) 'The same-repo PR guard context was rejected.'
 Assert-BeygramSpikeTrue (-not (Test-BeygramGuard -Overrides @{ Repository = 'Beykus-Y/other' })) 'A foreign repository was accepted.'
-Assert-BeygramSpikeTrue (-not (Test-BeygramGuard -Overrides @{ EventName = 'workflow_dispatch' })) 'workflow_dispatch was accepted.'
+Assert-BeygramSpikeTrue (-not (Test-BeygramGuard -Overrides @{
+    EventName = 'workflow_dispatch'; RefName = 'main' })) 'A manual non-DEV ref was accepted.'
+Assert-BeygramSpikeTrue (-not (Test-BeygramGuard -Overrides @{
+    EventName = 'workflow_dispatch'; RefName = 'DEV'; BaseRef = 'main' })) 'A manual dispatch with an unrelated base ref was accepted.'
 Assert-BeygramSpikeTrue (-not (Test-BeygramGuard -Overrides @{ RefName = 'main' })) 'A push to a non-DEV ref was accepted.'
 Assert-BeygramSpikeTrue (-not (Test-BeygramGuard -Overrides @{
     EventName = 'pull_request'; BaseRef = 'main'; HeadRepository = 'Beykus-Y/BeyGram-Windows' })) 'A PR against main was accepted.'
