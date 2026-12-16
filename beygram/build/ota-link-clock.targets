@@ -1,0 +1,13 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!-- Read-only observation of the exact native Link target. No build flags. -->
+  <Target Name="BeyGramReportOtaLinkStart" BeforeTargets="Link"
+      Condition="'$(BeyGramOtaClockPrefix)' != '' and '$(BeyGramOtaClockTarget)' == '$(MSBuildProjectName)'">
+    <WriteLinesToFile File="$(BeyGramOtaClockPrefix).start"
+        Lines="$([System.DateTime]::UtcNow.Ticks)" Overwrite="true" />
+  </Target>
+  <Target Name="BeyGramReportOtaLinkEnd" AfterTargets="Link"
+      Condition="'$(BeyGramOtaClockPrefix)' != '' and '$(BeyGramOtaClockTarget)' == '$(MSBuildProjectName)'">
+    <WriteLinesToFile File="$(BeyGramOtaClockPrefix).end"
+        Lines="$([System.DateTime]::UtcNow.Ticks)" Overwrite="true" />
+  </Target>
+</Project>
