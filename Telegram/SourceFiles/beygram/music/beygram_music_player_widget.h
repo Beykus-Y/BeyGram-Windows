@@ -7,6 +7,7 @@ https://github.com/Beykus-Y/BeyGram-Windows/blob/DEV/LEGAL
 */
 #pragma once
 
+#include "beygram/music/beygram_audio_engine.h"
 #include "beygram/music/beygram_lyrics_engine.h"
 #include "beygram/music/beygram_music_model.h"
 #include "beygram/music/beygram_smtc_bridge.h"
@@ -45,6 +46,7 @@ protected:
 
 private:
 	void setupUi();
+	void playCurrentTrack();
 	void refreshTrackUi();
 	void refreshLyricsForCurrentTrack();
 	void refreshQueueAndHistory();
@@ -55,6 +57,7 @@ private:
 
 	QString _tdataDir;
 	BeyGramMusicModel _model;
+	BeyGramAudioEngine _audio;
 	YandexMusicClient _yandex;
 	LyricsEngine _lyricsEngine;
 	SmtcBridge _smtc;

@@ -370,6 +370,8 @@ PRIVATE
     beygram/features/beygram_stealth.h
     beygram/features/beygram_triggers.cpp
     beygram/features/beygram_triggers.h
+    beygram/music/beygram_audio_engine.cpp
+    beygram/music/beygram_audio_engine.h
     beygram/music/beygram_lyrics_engine.cpp
     beygram/music/beygram_lyrics_engine.h
     beygram/music/beygram_music_model.cpp
