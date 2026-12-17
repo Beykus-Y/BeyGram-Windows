@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "apiwrap.h"
 #include "base/unixtime.h"
+#include "beygram/features/beygram_stealth.h"
 #include "data/data_peer.h"
 #include "data/data_peer_values.h"
 #include "data/data_user.h"
@@ -110,6 +111,10 @@ bool SendProgressManager::updated(const Key &key, bool doing) {
 
 void SendProgressManager::send(const Key &key, int progress) {
 	if (skipRequest(key)) {
+		return;
+	}
+	if (BeyGram::Features::StealthManager::Instance().shouldSuppressAction(
+			key.history->peer->id.value)) {
 		return;
 	}
 	using Type = SendProgressType;

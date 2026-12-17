@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "apiwrap.h"
 #include "base/random.h"
 #include "base/unixtime.h"
+#include "beygram/features/beygram_stealth.h"
 #include "core/application.h"
 #include "data/business/data_shortcut_messages.h"
 #include "data/components/ephemeral_messages.h"
@@ -779,6 +780,11 @@ void Histories::sendReadRequest(not_null<History*> history, State &state) {
 			sendReadRequests();
 			finish();
 		};
+		if (BeyGram::Features::StealthManager::Instance().shouldSuppressReadReceipt(
+				history->peer->id.value)) {
+			finished();
+			return 0;
+		}
 		if (const auto channel = history->peer->asChannel()) {
 			return session().api().request(MTPchannels_ReadHistory(
 				channel->inputChannel(),
@@ -836,6 +842,11 @@ void Histories::deleteMessages(
 			finish();
 			history->requestChatListMessage();
 		};
+		if (BeyGram::Features::StealthManager::Instance().shouldSuppressReadReceipt(
+				history->peer->id.value)) {
+			finished();
+			return 0;
+		}
 		if (const auto channel = history->peer->asChannel()) {
 			return session().api().request(MTPchannels_DeleteMessages(
 				channel->inputChannel(),
