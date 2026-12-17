@@ -48,20 +48,15 @@ public:
 		std::function<void(bool ok, QString outputOrError)> onFinished);
 	void stopVideoNoteCapture();
 	[[nodiscard]] bool isCapturing() const;
-
-	// Coexistence hook (#1376): pause/restore active music during capture.
-	void setMusicCoexistenceCallbacks(
-		std::function<void()> pauseMusic,
-		std::function<void()> resumeMusic);
+	[[nodiscard]] const QString &lastRecoveredOutputPath() const { return _lastRecoveredPath; }
 
 private:
 	[[nodiscard]] QString selectVideoEncoder(bool preferHw) const;
 
 	QProcess _ffmpeg;
 	QString _activeOutputPath;
+	QString _lastRecoveredPath;
 	std::function<void(bool, QString)> _onFinished;
-	std::function<void()> _pauseMusic;
-	std::function<void()> _resumeMusic;
 
 };
 

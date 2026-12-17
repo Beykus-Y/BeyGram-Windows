@@ -7,6 +7,8 @@ https://github.com/Beykus-Y/BeyGram-Windows/blob/DEV/LEGAL
 */
 #include "beygram/camera/bg_camera_manager.h"
 
+#include "beygram/music/beygram_music_service.h"
+
 #include <QtCore/QCoreApplication>
 #include <QtCore/QDir>
 #include <QtCore/QFile>
@@ -84,12 +86,13 @@ BgCameraManager::BgCameraManager(QObject *parent)
 		&QProcess::finished,
 		this,
 		[this](int exitCode, QProcess::ExitStatus status) {
-			if (_resumeMusic) {
-				_resumeMusic();
+			// Restore full music volume without ever stopping playback (#1376).
+			BeyGram::Music::BeyGramMusicService::Instance().audio().setDuckingFactor(1.0);
+			const auto exists = QFile::exists(_activeOutputPath);
+			const auto ok = (status == QProcess::NormalExit && exitCode == 0 && exists);
+			if (!ok && exists) {
+				_lastRecoveredPath = _activeOutputPath;
 			}
-			const auto ok = (status == QProcess::NormalExit
-				&& exitCode == 0
-				&& QFile::exists(_activeOutputPath));
 			if (_onFinished) {
 				auto cb = std::move(_onFinished);
 				_onFinished = nullptr;
@@ -145,9 +148,8 @@ bool BgCameraManager::startVideoNoteCapture(
 	if (isCapturing() || config.videoDeviceName.isEmpty()) {
 		return false;
 	}
-	if (_pauseMusic) {
-		_pauseMusic();
-	}
+	// Smoothly duck music during capture instead of stopping/pausing (#1376).
+	BeyGram::Music::BeyGramMusicService::Instance().audio().setDuckingFactor(0.35);
 	_activeOutputPath = outputMp4Path;
 	_onFinished = std::move(onFinished);
 
@@ -187,13 +189,6 @@ void BgCameraManager::stopVideoNoteCapture() {
 
 bool BgCameraManager::isCapturing() const {
 	return _ffmpeg.state() != QProcess::NotRunning;
-}
-
-void BgCameraManager::setMusicCoexistenceCallbacks(
-		std::function<void()> pauseMusic,
-		std::function<void()> resumeMusic) {
-	_pauseMusic = std::move(pauseMusic);
-	_resumeMusic = std::move(resumeMusic);
 }
 
 } // namespace BeyGram::Camera

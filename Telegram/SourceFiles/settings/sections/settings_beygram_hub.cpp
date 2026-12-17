@@ -7,10 +7,12 @@ https://github.com/Beykus-Y/BeyGram-Windows/blob/DEV/LEGAL
 */
 #include "settings/sections/settings_beygram_hub.h"
 
+#include "beygram/camera/bg_camera_dialog.h"
 #include "beygram/camera/bg_camera_manager.h"
 #include "beygram/features/beygram_diagnostics.h"
 #include "beygram/features/beygram_stealth.h"
 #include "beygram/features/beygram_triggers.h"
+#include "beygram/speech/bg_speech_dialog.h"
 #include "beygram/speech/bg_speech_engine.h"
 #include "core/application.h"
 #include "lang/lang_keys.h"
@@ -202,6 +204,28 @@ void BeyGramHub::setupContent(
 	Ui::AddSkip(content);
 	Ui::AddDivider(content);
 	Ui::AddSkip(content);
+	AddButtonWithIcon(
+		content,
+		tr::lng_beygram_camera_title(),
+		st::settingsButton
+	)->setClickedCallback([=] {
+		auto *dlg = new BeyGram::Camera::BgCameraDialog(
+			tdataDir + u"/video_notes"_q,
+			content);
+		dlg->setAttribute(Qt::WA_DeleteOnClose, true);
+		dlg->show();
+	});
+
+	AddButtonWithIcon(
+		content,
+		tr::lng_beygram_speech_title(),
+		st::settingsButton
+	)->setClickedCallback([=] {
+		auto *dlg = new BeyGram::Speech::BgSpeechDialog(tdataDir, content);
+		dlg->setAttribute(Qt::WA_DeleteOnClose, true);
+		dlg->show();
+	});
+
 	AddButtonWithIcon(
 		content,
 		tr::lng_beygram_features_copy_diagnostics(),
