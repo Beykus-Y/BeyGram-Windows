@@ -7,6 +7,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "core/application.h"
 
+#include "beygram/features/beygram_stealth.h"
+#include "beygram/features/beygram_triggers.h"
+#include "beygram/network/mihomo_manager.h"
+
 #include "data/data_abstract_structure.h"
 #include "data/data_channel.h"
 #include "data/data_forum.h"
@@ -264,6 +268,7 @@ void Application::closeAdditionalWindows() {
 }
 
 Application::~Application() {
+	BeyGram::Network::MihomoManager::Instance().stop();
 	if (_savedWindows) {
 		_savedWindows->writeNow();
 	}
@@ -318,6 +323,18 @@ void Application::run() {
 	_notifications = std::make_unique<Window::Notifications::System>();
 
 	startLocalStorage();
+
+	{
+		const auto tdataDir = cWorkingDir() + u"tdata"_q;
+		BeyGram::Features::StealthManager::Instance().load(tdataDir);
+		BeyGram::Features::TriggerWordsEngine::Instance().load(tdataDir);
+		auto &mihomo = BeyGram::Network::MihomoManager::Instance();
+		mihomo.setDataDir(tdataDir);
+		mihomo.loadSettings();
+		if (mihomo.config().autoConnect && mihomo.isCorePresent()) {
+			mihomo.start();
+		}
+	}
 
 	style::SetCustomFont(settings().customFontFamily());
 	style::internal::StartFonts();
@@ -957,6 +974,8 @@ void Application::checkProxyRotation(
 		not_null<Main::Account*> account,
 		int32 state) {
 	_private->proxyRotation->handleConnectionStateChanged(account, state);
+	BeyGram::Network::MihomoManager::Instance().notifyTelegramConnecting(
+		state != MTP::ConnectedState);
 }
 
 auto Application::proxyChanges() const -> rpl::producer<ProxyChange> {

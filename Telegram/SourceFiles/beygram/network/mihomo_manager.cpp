@@ -7,6 +7,10 @@ https://github.com/Beykus-Y/BeyGram-Windows/blob/DEV/LEGAL
 */
 #include "beygram/network/mihomo_manager.h"
 
+#include "core/application.h"
+#include "core/core_settings.h"
+#include "core/core_settings_proxy.h"
+
 #include <QtCore/QCryptographicHash>
 #include <QtCore/QDateTime>
 #include <QtCore/QDir>
@@ -48,6 +52,11 @@ constexpr auto kTelegramDelayProbeUrl = "https://web.telegram.org/";
 }
 
 } // namespace
+
+MihomoManager &MihomoManager::Instance() {
+	static MihomoManager instance;
+	return instance;
+}
 
 MihomoManager::MihomoManager(QObject *parent)
 : QObject(parent)
@@ -275,6 +284,7 @@ bool MihomoManager::start(QString *outError) {
 	attachToWindowsJobObject();
 	_state = NetworkState::Connected;
 	_reconnectAttempt = 0;
+	applyLoopbackProxyToTelegram();
 	appendSanitizedLog(u"Mihomo started on loopback socks:%1"_q.arg(
 		_loopback.socksPort));
 	if (!_config.selectedNode.isEmpty()) {
@@ -295,7 +305,36 @@ void MihomoManager::stop() {
 		}
 	}
 	releaseWindowsJobObject();
+	restorePreviousTelegramProxy();
 	_state = NetworkState::Disconnected;
+}
+
+void MihomoManager::applyLoopbackProxyToTelegram() {
+	if (!Core::IsAppLaunched() || _loopback.socksPort <= 0) {
+		return;
+	}
+	if (!_telegramProxyApplied) {
+		const auto &proxySettings = Core::App().settings().proxy();
+		_previousProxy = proxySettings.selected();
+		_previousProxySettings = proxySettings.settings();
+		_telegramProxyApplied = true;
+	}
+	MTP::ProxyData proxy;
+	proxy.type = MTP::ProxyData::Type::Socks5;
+	proxy.host = u"127.0.0.1"_q;
+	proxy.port = static_cast<uint32>(_loopback.socksPort);
+	proxy.user = _loopback.socksUsername;
+	proxy.password = _loopback.socksPassword;
+	Core::App().setCurrentProxy(proxy, MTP::ProxyData::Settings::Enabled);
+}
+
+void MihomoManager::restorePreviousTelegramProxy() {
+	if (!_telegramProxyApplied || !Core::IsAppLaunched()) {
+		_telegramProxyApplied = false;
+		return;
+	}
+	_telegramProxyApplied = false;
+	Core::App().setCurrentProxy(_previousProxy, _previousProxySettings);
 }
 
 void MihomoManager::restart() {

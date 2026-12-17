@@ -8,6 +8,7 @@ https://github.com/Beykus-Y/BeyGram-Windows/blob/DEV/LEGAL
 #pragma once
 
 #include "beygram/network/mihomo_profile.h"
+#include "mtproto/mtproto_proxy_data.h"
 
 #include <QtCore/QObject>
 #include <QtCore/QProcess>
@@ -43,6 +44,8 @@ struct MihomoConfigState {
 
 class MihomoManager final : public QObject {
 public:
+	static MihomoManager &Instance();
+
 	explicit MihomoManager(QObject *parent = nullptr);
 	~MihomoManager() override;
 
@@ -92,6 +95,12 @@ private:
 	void attachToWindowsJobObject();
 	void releaseWindowsJobObject();
 	void scheduleReconnect();
+	void applyLoopbackProxyToTelegram();
+	void restorePreviousTelegramProxy();
+
+	bool _telegramProxyApplied = false;
+	MTP::ProxyData _previousProxy;
+	MTP::ProxyData::Settings _previousProxySettings = MTP::ProxyData::Settings::System;
 
 	QString _tdataDir;
 	QProcess _process;

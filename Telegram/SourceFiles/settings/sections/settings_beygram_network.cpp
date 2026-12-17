@@ -76,7 +76,7 @@ void BeyGramNetwork::setupContent(
 		not_null<Window::SessionController*> controller) {
 	Q_UNUSED(controller);
 	const auto content = Ui::CreateChild<Ui::VerticalLayout>(this);
-	const auto manager = Ui::CreateChild<MihomoManager>(content);
+	const auto manager = &MihomoManager::Instance();
 	manager->setDataDir(cWorkingDir() + u"tdata"_q);
 	manager->loadSettings();
 
