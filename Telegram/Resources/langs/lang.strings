@@ -9812,4 +9812,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_beygram_features_bg_camera2" = "BG Camera 2 (Webcam Enhancements)";
 "lng_beygram_features_copy_diagnostics" = "Copy Sanitized Diagnostic Report";
 
+"lng_beygram_menu_music" = "BeyGram Music";
+
 // Keys finished

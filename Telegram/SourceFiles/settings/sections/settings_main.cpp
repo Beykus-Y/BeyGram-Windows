@@ -46,6 +46,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "menu/menu_checked_action.h"
 #include "settings/cloud_password/settings_cloud_password_input.h"
 #include "settings/sections/settings_advanced.h"
+#include "settings/sections/settings_beygram_appearance.h"
+#include "settings/sections/settings_beygram_hub.h"
+#include "settings/sections/settings_beygram_network.h"
 #include "settings/sections/settings_business.h"
 #include "settings/sections/settings_calls.h"
 #include "settings/sections/settings_chat.h"
@@ -430,6 +433,27 @@ void BuildSectionButtons(SectionBuilder &builder) {
 			.shown = std::move(shownProducer),
 		});
 	}
+
+	builder.addSectionButton({
+		.title = tr::lng_beygram_features_hub_title(),
+		.targetSection = BeyGramHubId(),
+		.icon = { &st::menuIconSettings },
+		.keywords = { u"beygram"_q, u"stealth"_q, u"triggers"_q, u"diagnostics"_q },
+	});
+
+	builder.addSectionButton({
+		.title = tr::lng_beygram_design_title(),
+		.targetSection = BeyGramAppearanceId(),
+		.icon = { &st::menuIconPalette },
+		.keywords = { u"design"_q, u"glass"_q, u"liquid"_q, u"appearance"_q },
+	});
+
+	builder.addSectionButton({
+		.title = tr::lng_beygram_network_title(),
+		.targetSection = BeyGramNetworkId(),
+		.icon = { &st::menuIconProxy },
+		.keywords = { u"mihomo"_q, u"proxy"_q, u"vpn"_q, u"network"_q },
+	});
 
 	builder.addSectionButton({
 		.title = tr::lng_settings_advanced(),
