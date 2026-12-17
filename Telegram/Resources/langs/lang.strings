@@ -9746,4 +9746,25 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_dictation_all_styles" = "All Styles";
 "lng_dictation_original" = "Restore Original";
 
+"lng_beygram_design_title" = "BeyGram Appearance";
+"lng_beygram_design_style" = "Design style";
+"lng_beygram_design_style_default" = "Default";
+"lng_beygram_design_style_m2" = "Material 2";
+"lng_beygram_design_style_m3" = "Material 3";
+"lng_beygram_design_style_glass" = "Liquid Glass";
+"lng_beygram_design_style_signature" = "Signature";
+"lng_beygram_design_glass_quality" = "Glass quality";
+"lng_beygram_design_glass_auto" = "Auto";
+"lng_beygram_design_glass_high" = "High (Acrylic + Blur)";
+"lng_beygram_design_glass_balanced" = "Balanced (Mica)";
+"lng_beygram_design_glass_lite" = "Lite (No Blur)";
+"lng_beygram_design_density" = "Interface density";
+"lng_beygram_design_density_compact" = "Compact";
+"lng_beygram_design_density_comfortable" = "Comfortable";
+"lng_beygram_design_density_spacious" = "Spacious";
+"lng_beygram_design_motion" = "Animation speed";
+"lng_beygram_design_motion_full" = "Full";
+"lng_beygram_design_motion_reduced" = "Reduced";
+"lng_beygram_design_motion_instant" = "Instant";
+
 // Keys finished

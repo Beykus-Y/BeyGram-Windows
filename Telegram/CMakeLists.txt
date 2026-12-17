@@ -2177,6 +2177,8 @@ PRIVATE
     settings/sections/settings_active_sessions.h
     settings/sections/settings_advanced.cpp
     settings/sections/settings_advanced.h
+    settings/sections/settings_beygram_appearance.cpp
+    settings/sections/settings_beygram_appearance.h
     settings/sections/settings_chat.cpp
     settings/sections/settings_chat.h
     settings/sections/settings_blocked_peers.cpp
@@ -2604,6 +2606,10 @@ PRIVATE
     ui/boxes/peer_qr_box.h
     ui/beygram/beygram_appearance.cpp
     ui/beygram/beygram_appearance.h
+    ui/beygram/beygram_design_system.cpp
+    ui/beygram/beygram_design_system.h
+    ui/beygram/beygram_glass.cpp
+    ui/beygram/beygram_glass.h
     ui/beygram/beygram_theme.cpp
     ui/beygram/beygram_theme.h
     ui/chat/attach/attach_item_single_file_preview.cpp
