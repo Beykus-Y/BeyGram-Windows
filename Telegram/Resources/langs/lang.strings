@@ -9746,4 +9746,90 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_dictation_all_styles" = "All Styles";
 "lng_dictation_original" = "Restore Original";
 
+"lng_beygram_design_title" = "BeyGram Appearance";
+"lng_beygram_design_style" = "Design style";
+"lng_beygram_design_style_default" = "Default";
+"lng_beygram_design_style_m2" = "Material 2";
+"lng_beygram_design_style_m3" = "Material 3";
+"lng_beygram_design_style_glass" = "Liquid Glass";
+"lng_beygram_design_style_signature" = "Signature";
+"lng_beygram_design_glass_quality" = "Glass quality";
+"lng_beygram_design_glass_auto" = "Auto";
+"lng_beygram_design_glass_high" = "High (Acrylic + Blur)";
+"lng_beygram_design_glass_balanced" = "Balanced (Mica)";
+"lng_beygram_design_glass_lite" = "Lite (No Blur)";
+"lng_beygram_design_density" = "Interface density";
+"lng_beygram_design_density_compact" = "Compact";
+"lng_beygram_design_density_comfortable" = "Comfortable";
+"lng_beygram_design_density_spacious" = "Spacious";
+"lng_beygram_design_motion" = "Animation speed";
+"lng_beygram_design_motion_full" = "Full";
+"lng_beygram_design_motion_reduced" = "Reduced";
+"lng_beygram_design_motion_instant" = "Instant";
+
+"lng_beygram_music_idle" = "Nothing playing";
+"lng_beygram_music_toggle_view" = "Mini / Full";
+"lng_beygram_music_no_lyrics" = "No synchronized lyrics";
+"lng_beygram_music_shuffle" = "Shuffle";
+"lng_beygram_music_repeat" = "Repeat";
+"lng_beygram_music_tab_queue" = "Queue & History";
+"lng_beygram_music_tab_yandex" = "Yandex Music";
+"lng_beygram_music_tab_eq" = "Equalizer & BG Mix";
+"lng_beygram_music_yandex_not_configured" = "Yandex Music OAuth keys are not configured";
+"lng_beygram_music_yandex_signed_out" = "Sign in to Yandex Music";
+"lng_beygram_music_yandex_login" = "Sign in (Device Code)";
+"lng_beygram_music_yandex_wave" = "My Wave";
+"lng_beygram_music_yandex_likes" = "Liked Tracks";
+"lng_beygram_music_search_placeholder" = "Search tracks, albums, artists...";
+"lng_beygram_music_search_btn" = "Search";
+
+"lng_beygram_network_title" = "BeyGram Network";
+"lng_beygram_network_core_section" = "Built-in Mihomo Core (Loopback SOCKS5)";
+"lng_beygram_network_status_disconnected" = "Disconnected";
+"lng_beygram_network_status_connecting" = "Connecting...";
+"lng_beygram_network_status_connected" = "Connected";
+"lng_beygram_network_status_error" = "Error";
+"lng_beygram_network_sub_placeholder" = "Subscription URL (YAML / URI / Base64)";
+"lng_beygram_network_import_btn" = "Import Subscription";
+"lng_beygram_network_connect_btn" = "Connect / Disconnect";
+"lng_beygram_network_test_delay_btn" = "Test Node Delays";
+"lng_beygram_network_auto_connect" = "Auto-connect on startup";
+"lng_beygram_network_auto_best" = "Auto-select lowest-latency node";
+"lng_beygram_network_copy_diag_btn" = "Copy Sanitized Network Log";
+
+"lng_beygram_features_hub_title" = "BeyGram 2.0";
+"lng_beygram_features_core_sections" = "BeyGram Subsystems";
+"lng_beygram_features_stealth_title" = "Stealth 2.0";
+"lng_beygram_features_stealth_enable" = "Enable Stealth 2.0";
+"lng_beygram_features_stealth_read" = "Hide read receipts";
+"lng_beygram_features_stealth_typing" = "Hide typing and upload status";
+"lng_beygram_features_stealth_ghost" = "Ghost online mode";
+"lng_beygram_features_triggers_title" = "Trigger Words";
+"lng_beygram_features_trigger_placeholder" = "Add trigger word or phrase...";
+"lng_beygram_features_trigger_add" = "Add Trigger Word";
+"lng_beygram_features_experimental" = "Experimental Desktop Features";
+"lng_beygram_features_bg_speech" = "BG Speech (Desktop Dictation)";
+"lng_beygram_features_bg_camera2" = "BG Camera 2 (Webcam Enhancements)";
+"lng_beygram_features_copy_diagnostics" = "Copy Sanitized Diagnostic Report";
+
+"lng_beygram_menu_music" = "BeyGram Music";
+
+"lng_beygram_music_expand" = "Expand";
+"lng_beygram_music_fullscreen" = "Fullscreen";
+"lng_beygram_music_smart_preview" = "Smart Preview";
+"lng_beygram_music_set_profile" = "Set Profile Music";
+
+"lng_beygram_tray_music_play_pause" = "BeyGram Music: Play / Pause";
+"lng_beygram_tray_music_next" = "BeyGram Music: Next Track";
+"lng_beygram_tray_music_open" = "Open BeyGram Music";
+
+"lng_beygram_camera_title" = "BG Camera 2 (Video Notes)";
+"lng_beygram_camera_ready" = "Ready to record 1:1 video note";
+"lng_beygram_camera_record" = "Record";
+"lng_beygram_camera_stop" = "Stop";
+"lng_beygram_camera_send" = "Send";
+"lng_beygram_camera_no_devices" = "No camera devices detected";
+"lng_beygram_camera_preview_ready" = "Recording ready for preview";
+"lng_beygram_features_duck_music" = "Duck music volume during video/voice capture";
+
 // Keys finished

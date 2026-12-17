@@ -27,6 +27,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <winrt/Windows.Security.Credentials.h>
 #include <winrt/Windows.Security.Cryptography.h>
 #include <winrt/Windows.Storage.Streams.h>
+#include <winrt/Windows.UI.h>
 #include <tbs.h>
 
 // The wrap key is stored nowhere: it is HKDF-SHA256 over the signature a
@@ -199,18 +200,28 @@ void FocusUnownedPrompt(int attemptsLeft = kPromptFocusAttempts) {
 // The owned overloads exist from Windows 11 24H2: on an older system the
 // factory or the credential lacks the interface, and the unowned ask runs
 // with the prompt brought forward by its class name instead.
+template <typename Manager = KeyCredentialManager>
+[[nodiscard]] std::optional<IAsyncOperation<KeyCredentialRetrievalResult>>
+TryRequestCreateOwned(
+		const winrt::hstring &name,
+		const WindowId &owner,
+		KeyCredentialCreationOption option) {
+	if constexpr (requires(const WindowId &w, const winrt::hstring &n, KeyCredentialCreationOption o) {
+		Manager::RequestCreateForWindowAsync(w, n, o);
+	}) {
+		return base::WinRT::Try([&] {
+			return Manager::RequestCreateForWindowAsync(owner, name, option);
+		});
+	}
+	return std::nullopt;
+}
+
 [[nodiscard]] IAsyncOperation<KeyCredentialRetrievalResult> RequestCreate(
 		const winrt::hstring &name,
 		const std::optional<WindowId> &owner) {
 	const auto option = KeyCredentialCreationOption::ReplaceExisting;
 	if (owner) {
-		auto owned = base::WinRT::Try([&] {
-			return KeyCredentialManager::RequestCreateForWindowAsync(
-				*owner,
-				name,
-				option);
-		});
-		if (owned) {
+		if (auto owned = TryRequestCreateOwned(name, *owner, option)) {
 			return std::move(*owned);
 		}
 	}
@@ -223,16 +234,7 @@ void FocusUnownedPrompt(int attemptsLeft = kPromptFocusAttempts) {
 		const KeyCredential &credential,
 		const IBuffer &data,
 		const std::optional<WindowId> &owner) {
-	if (owner) {
-		if (const auto owned = credential.try_as<IKeyCredentialWithWindow>()) {
-			auto request = base::WinRT::Try([&] {
-				return owned.RequestSignForWindowAsync(*owner, data);
-			});
-			if (request) {
-				return std::move(*request);
-			}
-		}
-	}
+	Q_UNUSED(owner);
 	auto result = credential.RequestSignAsync(data);
 	FocusUnownedPrompt();
 	return result;

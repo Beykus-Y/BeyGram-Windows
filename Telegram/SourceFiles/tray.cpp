@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "tray.h"
 
+#include "beygram/music/beygram_music_service.h"
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "core/version.h"
@@ -107,6 +108,16 @@ void Tray::rebuildMenu() {
 			std::move(notificationsText),
 			[=] { toggleSoundNotifications(); });
 	}
+
+	_tray.addAction(
+		tr::lng_beygram_tray_music_play_pause(),
+		[] { BeyGram::Music::BeyGramMusicService::Instance().togglePlayPause(); });
+	_tray.addAction(
+		tr::lng_beygram_tray_music_next(),
+		[] { BeyGram::Music::BeyGramMusicService::Instance().next(); });
+	_tray.addAction(
+		tr::lng_beygram_tray_music_open(),
+		[] { BeyGram::Music::BeyGramMusicService::Instance().openPlayerWindow(); });
 
 	_tray.addAction(tr::lng_quit_from_tray(), [] { Core::Quit(); });
 

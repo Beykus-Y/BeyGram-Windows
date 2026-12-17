@@ -73,6 +73,10 @@ class List;
 struct Content;
 } // namespace Dialogs::Stories
 
+namespace BeyGram::Music {
+class BeyGramMiniPlayer;
+} // namespace BeyGram::Music
+
 namespace Dialogs {
 
 extern const char kOptionForumHideChatsList[];
@@ -393,6 +397,7 @@ private:
 	std::vector<std::unique_ptr<Suggestions>> _hidingSuggestions;
 	object_ptr<BottomButton> _updateTelegram = { nullptr };
 	object_ptr<BottomButton> _loadMoreChats = { nullptr };
+	object_ptr<BeyGram::Music::BeyGramMiniPlayer> _beygramMiniPlayer = { nullptr };
 	std::unique_ptr<Ui::DownloadBar> _downloadBar;
 	std::unique_ptr<Window::ConnectionState> _connecting;
 

@@ -23,6 +23,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history.h"
 #include "info/media/info_media_widget.h" // SharedMediaTitle.
 #include "lang/lang_keys.h"
+#include "ui/beygram/beygram_design_system.h"
+#include "ui/beygram/beygram_glass.h"
+
+#include <QtCore/QFile>
+#include <QtCore/QJsonDocument>
+#include <QtCore/QJsonObject>
 #include "main/main_account.h" // Account::sessionValue.
 #include "main/main_domain.h"
 #include "main/main_session.h"
@@ -429,6 +435,16 @@ MainWindow::MainWindow(not_null<Controller*> controller)
 	style::PaletteChanged(
 	) | rpl::on_next([=] {
 		updatePalette();
+		const auto &dp = Ui::BeyGram::CurrentDesignProfile();
+		const auto dark = (st::windowBg->c.lightness() < 128);
+		Ui::BeyGram::ApplyWindowBackdrop(this, dp.style, dp.glassQuality, dark);
+	}, lifetime());
+
+	Ui::BeyGram::DesignProfileChanges(
+	) | rpl::on_next([=](const Ui::BeyGram::DesignProfile &dp) {
+		const auto dark = (st::windowBg->c.lightness() < 128);
+		Ui::BeyGram::ApplyWindowBackdrop(this, dp.style, dp.glassQuality, dark);
+		update();
 	}, lifetime());
 
 	Core::App().unreadBadgeChanges(
@@ -579,7 +595,21 @@ QRect MainWindow::desktopRect() const {
 void MainWindow::init() {
 	initHook();
 
+	{
+		QFile f(cWorkingDir() + u"tdata/beygram-appearance.json"_q);
+		if (f.open(QIODevice::ReadOnly)) {
+			const auto doc = QJsonDocument::fromJson(f.readAll());
+			if (doc.isObject()) {
+				Ui::BeyGram::SetCurrentDesignProfile(
+					Ui::BeyGram::DesignProfileFromJson(doc.object()));
+			}
+		}
+	}
+
 	updatePalette();
+	const auto &dp = Ui::BeyGram::CurrentDesignProfile();
+	const auto dark = (st::windowBg->c.lightness() < 128);
+	Ui::BeyGram::ApplyWindowBackdrop(this, dp.style, dp.glassQuality, dark);
 
 	if (Ui::Platform::NativeWindowFrameSupported()) {
 		Core::App().settings().nativeWindowFrameChanges(

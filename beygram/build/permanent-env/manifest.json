@@ -1,0 +1,185 @@
+{
+  "schema": 1,
+  "environment_root": "D:\\Agents\\Beygram_Desktop_Compile",
+  "toolchain": {
+    "visual_studio": "Visual Studio 2022 Preview (17.14)",
+    "msvc_version": "14.44 (19.44.35216.0)",
+    "windows_sdk": "10.0.26100.0",
+    "rust": "1.96.1 (x86_64-win7-windows-msvc)"
+  },
+  "resource_caps": {
+    "max_logical_cpus": 10,
+    "max_memory_gib": 10,
+    "priority_class": "BelowNormal"
+  },
+  "dependencies": [
+    {
+      "name": "qt",
+      "version_or_commit": "6.12.1",
+      "path": "D:\\Agents\\Beygram_Desktop_Compile\\Libraries\\win64\\Qt-6.12.1",
+      "build_params": "static debug+release, ANGLE, -feature-c++20",
+      "key_artifact": "D:\\Agents\\Beygram_Desktop_Compile\\Libraries\\win64\\Qt-6.12.1\\lib\\Qt6Core.lib",
+      "key_artifact_sha256": "b15ed9fea39bbf19ce25809f39da6f981b3413ebad258ebfd337f2925a42acfc"
+    },
+    {
+      "name": "patches",
+      "version_or_commit": "9fe617ab53d7699e9f7d39c6f6f4104b1b48e50b",
+      "path": "D:\\Agents\\Beygram_Desktop_Compile\\Libraries\\win64\\patches",
+      "build_params": "desktop-app/patches",
+      "key_artifact": null,
+      "key_artifact_sha256": null
+    },
+    {
+      "name": "qt6_windows7",
+      "version_or_commit": "1cfa76d15e6c5851b8caab8b643e73a9b21beac6",
+      "path": "D:\\Agents\\Beygram_Desktop_Compile\\Libraries\\win64\\qt6_windows7",
+      "build_params": "desktop-app/qt6_windows7_patches",
+      "key_artifact": null,
+      "key_artifact_sha256": null
+    },
+    {
+      "name": "tg_owt",
+      "version_or_commit": "b0f60203a4348eb4062346a18276170a499f9234",
+      "path": "D:\\Agents\\Beygram_Desktop_Compile\\Libraries\\win64\\tg_owt",
+      "build_params": "MultiThreaded Debug+Release",
+      "key_artifact": "D:\\Agents\\Beygram_Desktop_Compile\\Libraries\\win64\\tg_owt\\out\\Release\\tg_owt.lib",
+      "key_artifact_sha256": "a3d8f1e1d79af1aa6793bfffe0a0f9117c151b9c705bef5df31780b435f28d0d"
+    },
+    {
+      "name": "tde2e",
+      "version_or_commit": "51743dfd01dff6179e2d8f7095729caa4e2222e9",
+      "path": "D:\\Agents\\Beygram_Desktop_Compile\\Libraries\\win64\\tde2e",
+      "build_params": "Release+Debug static",
+      "key_artifact": "D:\\Agents\\Beygram_Desktop_Compile\\Libraries\\win64\\tde2e\\out\\Release\\tde2e\\Release\\tde2e.lib",
+      "key_artifact_sha256": "ae42b4ab1c9c1a0d900bdf4c210502d5a7abf7efa473f348c9de8a1b2c97dda9"
+    },
+    {
+      "name": "tdesktop_rust",
+      "version_or_commit": "0.3",
+      "path": "D:\\Agents\\Beygram_Desktop_Compile\\Libraries\\win64\\tdesktop_rust",
+      "build_params": "x86_64-win7-windows-msvc +crt-static lto=thin",
+      "key_artifact": "D:\\Agents\\Beygram_Desktop_Compile\\Libraries\\win64\\tdesktop_rust\\out\\lib\\tdesktop_rust.lib",
+      "key_artifact_sha256": "226cc0e4c16e72223da839ded243c64aae62ebbd7efa9b2fb20eb91b3e26c464"
+    },
+    {
+      "name": "tlottie",
+      "version_or_commit": "92df98dc209bc39b1e567ec74a8c86a0af5239de",
+      "path": "D:\\Agents\\Beygram_Desktop_Compile\\Libraries\\win64\\tlottie",
+      "build_params": "Rust crate",
+      "key_artifact": null,
+      "key_artifact_sha256": null
+    },
+    {
+      "name": "wallet-engine",
+      "version_or_commit": "e59e0d89d7ee90c388bf36e3334c5b276f396697",
+      "path": "D:\\Agents\\Beygram_Desktop_Compile\\Libraries\\win64\\wallet-engine",
+      "build_params": "Rust crate + uniffi-bindgen-cpp",
+      "key_artifact": null,
+      "key_artifact_sha256": null
+    },
+    {
+      "name": "tinyasr",
+      "version_or_commit": "e034289132667fa8e87dd8d474a4dc59d447b2dc",
+      "path": "D:\\Agents\\Beygram_Desktop_Compile\\Libraries\\win64\\tinyasr",
+      "build_params": "Rust crate",
+      "key_artifact": null,
+      "key_artifact_sha256": null
+    },
+    {
+      "name": "tinylid",
+      "version_or_commit": "dc720ee2289ff0cbf5959a888294be1b928ac072",
+      "path": "D:\\Agents\\Beygram_Desktop_Compile\\Libraries\\win64\\tinylid",
+      "build_params": "Rust crate",
+      "key_artifact": null,
+      "key_artifact_sha256": null
+    },
+    {
+      "name": "tmath",
+      "version_or_commit": "07d318749f99f6fb876d94191fb816595eb32eb3",
+      "path": "D:\\Agents\\Beygram_Desktop_Compile\\Libraries\\win64\\tmath",
+      "build_params": "Rust crate",
+      "key_artifact": null,
+      "key_artifact_sha256": null
+    },
+    {
+      "name": "tmarkdown",
+      "version_or_commit": "dd7cf4866be733acc1e22becc257143f4720c198",
+      "path": "D:\\Agents\\Beygram_Desktop_Compile\\Libraries\\win64\\tmarkdown",
+      "build_params": "Rust crate",
+      "key_artifact": null,
+      "key_artifact_sha256": null
+    },
+    {
+      "name": "ffmpeg",
+      "version_or_commit": "preserved",
+      "path": "D:\\Agents\\Beygram_Desktop_Compile\\Libraries\\win64\\ffmpeg",
+      "build_params": "static win64",
+      "key_artifact": "D:\\Agents\\Beygram_Desktop_Compile\\Libraries\\win64\\ffmpeg\\libavcodec\\avcodec.lib",
+      "key_artifact_sha256": "3d45b8e23790d8db7d499a5563c5ec2fc65fe626e278d4344732aaa4fbaf227e"
+    },
+    {
+      "name": "openssl3",
+      "version_or_commit": "preserved",
+      "path": "D:\\Agents\\Beygram_Desktop_Compile\\Libraries\\win64\\openssl3",
+      "build_params": "static win64",
+      "key_artifact": "D:\\Agents\\Beygram_Desktop_Compile\\Libraries\\win64\\openssl3\\out\\libcrypto.lib",
+      "key_artifact_sha256": "bf7701b6b15e8035f1d6db871943bfc3e2e5e57e83a912ffcb3feda34e65c3da"
+    },
+    {
+      "name": "tg_angle",
+      "version_or_commit": "preserved",
+      "path": "D:\\Agents\\Beygram_Desktop_Compile\\Libraries\\win64\\tg_angle",
+      "build_params": "static win64",
+      "key_artifact": "D:\\Agents\\Beygram_Desktop_Compile\\Libraries\\win64\\tg_angle\\out\\Release\\tg_angle.lib",
+      "key_artifact_sha256": "d8bb3fc984f2d2b376b714e66b31cbcc6fde7a0025b79fe3c4159e58b17c556f"
+    },
+    {
+      "name": "openal-soft",
+      "version_or_commit": "preserved",
+      "path": "D:\\Agents\\Beygram_Desktop_Compile\\Libraries\\win64\\openal-soft",
+      "build_params": "static win64",
+      "key_artifact": null,
+      "key_artifact_sha256": null
+    },
+    {
+      "name": "breakpad",
+      "version_or_commit": "preserved",
+      "path": "D:\\Agents\\Beygram_Desktop_Compile\\Libraries\\win64\\breakpad",
+      "build_params": "static win64",
+      "key_artifact": null,
+      "key_artifact_sha256": null
+    },
+    {
+      "name": "mozjpeg",
+      "version_or_commit": "preserved",
+      "path": "D:\\Agents\\Beygram_Desktop_Compile\\Libraries\\win64\\mozjpeg",
+      "build_params": "Debug+Release static",
+      "key_artifact": "D:\\Agents\\Beygram_Desktop_Compile\\Libraries\\win64\\mozjpeg\\Release\\jpeg-static.lib",
+      "key_artifact_sha256": "c369b94068e3b018f14610051cfb5aa1d59e414110b32358ad6e13929fd04d02"
+    },
+    {
+      "name": "zlib",
+      "version_or_commit": "preserved",
+      "path": "D:\\Agents\\Beygram_Desktop_Compile\\Libraries\\win64\\zlib",
+      "build_params": "Debug+Release static",
+      "key_artifact": "D:\\Agents\\Beygram_Desktop_Compile\\Libraries\\win64\\zlib\\Release\\libzs.lib",
+      "key_artifact_sha256": "986524a43ab5eb6f54add33188fc42a916802965c4af1e0be53200a3f5af3cb3"
+    },
+    {
+      "name": "libwebp",
+      "version_or_commit": "preserved",
+      "path": "D:\\Agents\\Beygram_Desktop_Compile\\Libraries\\win64\\libwebp",
+      "build_params": "release-static x64",
+      "key_artifact": "D:\\Agents\\Beygram_Desktop_Compile\\Libraries\\win64\\libwebp\\out\\release-static\\x64\\lib\\webp.lib",
+      "key_artifact_sha256": "b75302f0ffd3d8659050378cefe7fc32c215c8c77be2f1f391a22f49336e2cc9"
+    },
+    {
+      "name": "liblcms2",
+      "version_or_commit": "preserved",
+      "path": "D:\\Agents\\Beygram_Desktop_Compile\\Libraries\\win64\\liblcms2",
+      "build_params": "Release static",
+      "key_artifact": "D:\\Agents\\Beygram_Desktop_Compile\\Libraries\\win64\\liblcms2\\out\\Release\\src\\liblcms2.a",
+      "key_artifact_sha256": "568c71dbf7d296b09326a71a3b6da3a08e39756b466889834c5cfc3dde80f144"
+    }
+  ]
+}

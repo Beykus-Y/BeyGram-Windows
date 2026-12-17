@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/qt/qt_key_modifiers.h"
 #include "base/options.h"
 #include "base/unixtime.h"
+#include "beygram/features/beygram_triggers.h"
 #include "chat_helpers/message_field.h"
 #include "core/application.h"
 #include "core/version.h"
@@ -396,6 +397,11 @@ System::SkipState System::computeSkipState(
 		notifySettings->request(notifyBy);
 	}
 
+	if (messageType
+		&& BeyGram::Features::TriggerWordsEngine::Instance().matchesMessage(
+			item->originalText().text)) {
+		return withSilent(SkipState::DontSkip);
+	}
 	if (messageType && notifySettings->muteUnknown(thread)) {
 		return { SkipState::Unknown };
 	} else if (messageType && !notifySettings->isMuted(thread)) {

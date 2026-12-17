@@ -23,6 +23,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "dialogs/dialogs_list.h"
 #include "dialogs/dialogs_quick_action.h"
 #include "dialogs/dialogs_three_state_icon.h"
+#include "ui/beygram/beygram_design_system.h"
+#include "ui/beygram/beygram_glass.h"
 #include "history/view/history_view_item_preview.h"
 #include "history/view/history_view_send_action.h"
 #include "history/history.h"
@@ -496,7 +498,32 @@ void PaintRow(
 	if (swipeTranslation) {
 		p.translate(swipeMirrored ? swipeTranslation : -swipeTranslation, 0);
 	}
-	p.fillRect(geometry, bg);
+	const auto &dp = Ui::BeyGram::CurrentDesignProfile();
+	if (dp.style != Ui::BeyGram::DesignStyle::Default
+		&& (context.active || context.selected)
+		&& geometry.width() > 16) {
+		p.fillRect(geometry, context.currentBg);
+		const auto dark = (st::windowBg->c.lightness() < 128);
+		const auto colors = Ui::BeyGram::TokensFor(
+			Ui::BeyGram::ThemePreset::Warm,
+			dark ? Ui::BeyGram::ThemeMode::Dark : Ui::BeyGram::ThemeMode::Light,
+			dark);
+		const auto tokens = Ui::BeyGram::ResolveDesignTokens(dp, colors, dark);
+		const auto inset = geometry.adjusted(6, 2, -6, -2);
+		PainterHighQualityEnabler hq(p);
+		p.setPen(Qt::NoPen);
+		p.setBrush(bg);
+		p.drawRoundedRect(inset, tokens.cardRadius, tokens.cardRadius);
+		if (tokens.usesSpecularRim && context.active) {
+			auto rim = colors.accentInk;
+			rim.setAlpha(dark ? 70 : 50);
+			p.setPen(QPen(rim, tokens.hairlineWidth));
+			p.setBrush(Qt::NoBrush);
+			p.drawRoundedRect(inset, tokens.cardRadius, tokens.cardRadius);
+		}
+	} else {
+		p.fillRect(geometry, bg);
+	}
 	if (!(flags & Flag::TopicJumpRipple)) {
 		auto ripple = context.active
 			? st::dialogsRippleBgActive

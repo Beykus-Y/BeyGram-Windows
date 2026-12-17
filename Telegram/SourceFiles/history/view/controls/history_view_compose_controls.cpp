@@ -22,7 +22,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/timer_rpl.h"
 #include "base/unixtime.h"
 #include "base/weak_ptr.h"
+#include "beygram/camera/bg_camera_dialog.h"
 #include "boxes/compose_ai_box.h"
+#include "core/application.h"
+#include "ui/beygram/beygram_design_system.h"
+#include "ui/beygram/beygram_glass.h"
 #include "boxes/edit_caption_box.h"
 #include "boxes/message_video_edit.h"
 #include "boxes/premium_preview_box.h"
@@ -6051,6 +6055,15 @@ void ComposeControls::updateAttachBotsMenu() {
 	if (!_attachBotsMenu) {
 		return;
 	}
+	_attachBotsMenu->addAction(
+		tr::lng_beygram_camera_title(tr::now),
+		crl::guard(_wrap.get(), [=] {
+			auto *dlg = new BeyGram::Camera::BgCameraDialog(
+				cWorkingDir() + u"tdata/video_notes"_q,
+				_panelsParent);
+			dlg->setAttribute(Qt::WA_DeleteOnClose, true);
+			dlg->show();
+		}));
 	_attachBotsMenu->setOrigin(
 		Ui::PanelAnimation::Origin::BottomLeft);
 	if (!ChatHelpers::ShowPanelOnClick()) {
@@ -6081,7 +6094,20 @@ void ComposeControls::paintBackground(QPainter &p, QRect full, QRect clip) {
 		}
 		p.drawRoundedRect(full, _st.radius, _st.radius);
 	} else {
-		p.fillRect(clip, _st.bg);
+		const auto &dp = Ui::BeyGram::CurrentDesignProfile();
+		if (dp.style == Ui::BeyGram::DesignStyle::LiquidGlass
+			|| dp.style == Ui::BeyGram::DesignStyle::Signature) {
+			const auto dark = (st::windowBg->c.lightness() < 128);
+			auto colors = Ui::BeyGram::TokensFor(
+				Ui::BeyGram::ThemePreset::Warm,
+				dark ? Ui::BeyGram::ThemeMode::Dark : Ui::BeyGram::ThemeMode::Light,
+				dark);
+			colors.surface = _st.bg->c;
+			const auto tokens = Ui::BeyGram::ResolveDesignTokens(dp, colors, dark);
+			Ui::BeyGram::PaintGlassSurface(p, clip, 0, tokens, colors, dark);
+		} else {
+			p.fillRect(clip, _st.bg);
+		}
 	}
 }
 

@@ -33,17 +33,21 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/info_memento.h"
 #include "lang/lang_keys.h"
 #include "main/main_account.h"
+#include "beygram/music/beygram_music_service.h"
 #include "main/main_app_config.h"
 #include "main/main_domain.h"
 #include "main/main_session.h"
 #include "main/main_session_settings.h"
 #include "settings/sections/settings_advanced.h"
+#include "settings/sections/settings_beygram_hub.h"
 #include "settings/sections/settings_calls.h"
 #include "settings/sections/settings_information.h"
 #include "settings/settings_common.h"
 #include "storage/localstorage.h"
 #include "storage/storage_account.h"
 #include "support/support_templates.h"
+#include "ui/beygram/beygram_design_system.h"
+#include "ui/beygram/beygram_glass.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/controls/button_context_menu.h"
 #include "ui/controls/swipe_handler.h"
@@ -809,6 +813,20 @@ void MainMenu::setupMenu() {
 			_controller->session().supportTemplates().reload();
 		});
 	}
+	addAction(
+		tr::lng_beygram_menu_music(),
+		{ &st::menuIconUnmute }
+	)->setClickedCallback([=] {
+		BeyGram::Music::BeyGramMusicService::Instance().openPlayerWindow();
+	});
+
+	addAction(
+		tr::lng_beygram_features_hub_title(),
+		{ &st::menuIconPalette }
+	)->setClickedCallback([=] {
+		controller->showSettings(Settings::BeyGramHubId());
+	});
+
 	addAction(
 		tr::lng_menu_settings(),
 		{ &st::menuIconSettings }

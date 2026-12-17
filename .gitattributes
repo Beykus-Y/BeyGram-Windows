@@ -12,6 +12,9 @@ tools/rules/laws/fixtures/closer-staged-argument/*.cpp whitespace=cr-at-eol,-spa
 # Keep the zxcvbn word lists byte-identical to upstream so their digests hold
 Telegram/Resources/zxcvbn/*.txt text eol=lf
 
+# Generated BeyGram theme files expect LF endings
+Telegram/Resources/*.tdesktop-theme text eol=lf
+
 # Ensure lottie animations are treated as binary files
 *.lottie binary
 

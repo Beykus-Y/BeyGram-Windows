@@ -364,6 +364,37 @@ PRIVATE
     boxes/peers/tag_info_box.h
     boxes/peers/verify_peers_box.cpp
     boxes/peers/verify_peers_box.h
+    beygram/camera/bg_camera_dialog.cpp
+    beygram/camera/bg_camera_dialog.h
+    beygram/camera/bg_camera_manager.cpp
+    beygram/camera/bg_camera_manager.h
+    beygram/features/beygram_diagnostics.cpp
+    beygram/features/beygram_diagnostics.h
+    beygram/features/beygram_stealth.cpp
+    beygram/features/beygram_stealth.h
+    beygram/features/beygram_triggers.cpp
+    beygram/features/beygram_triggers.h
+    beygram/music/beygram_audio_engine.cpp
+    beygram/music/beygram_audio_engine.h
+    beygram/music/beygram_lyrics_engine.cpp
+    beygram/music/beygram_lyrics_engine.h
+    beygram/music/beygram_mini_player.cpp
+    beygram/music/beygram_mini_player.h
+    beygram/music/beygram_music_model.cpp
+    beygram/music/beygram_music_model.h
+    beygram/music/beygram_music_player_widget.cpp
+    beygram/music/beygram_music_player_widget.h
+    beygram/music/beygram_music_service.cpp
+    beygram/music/beygram_music_service.h
+    beygram/music/beygram_smtc_bridge.cpp
+    beygram/music/beygram_smtc_bridge.h
+    beygram/music/yandex_music_client.cpp
+    beygram/music/yandex_music_client.h
+    beygram/music/yandex_music_types.h
+    beygram/network/mihomo_manager.cpp
+    beygram/network/mihomo_manager.h
+    beygram/network/mihomo_profile.cpp
+    beygram/network/mihomo_profile.h
     boxes/about_box.cpp
     boxes/about_box.h
     boxes/about_sponsored_box.cpp
@@ -699,6 +730,8 @@ PRIVATE
     core/bank_card_click_handler.h
     core/base_integration.cpp
     core/base_integration.h
+    core/beygram_config.cpp
+    core/beygram_config.h
     core/changelogs.cpp
     core/changelogs.h
     core/click_handler_types.cpp
@@ -2175,6 +2208,12 @@ PRIVATE
     settings/sections/settings_active_sessions.h
     settings/sections/settings_advanced.cpp
     settings/sections/settings_advanced.h
+    settings/sections/settings_beygram_appearance.cpp
+    settings/sections/settings_beygram_appearance.h
+    settings/sections/settings_beygram_hub.cpp
+    settings/sections/settings_beygram_hub.h
+    settings/sections/settings_beygram_network.cpp
+    settings/sections/settings_beygram_network.h
     settings/sections/settings_chat.cpp
     settings/sections/settings_chat.h
     settings/sections/settings_blocked_peers.cpp
@@ -2600,8 +2639,18 @@ PRIVATE
     ui/boxes/emoji_stake_box.h
     ui/boxes/peer_qr_box.cpp
     ui/boxes/peer_qr_box.h
+    ui/beygram/beygram_ambient_shader.cpp
+    ui/beygram/beygram_ambient_shader.h
     ui/beygram/beygram_appearance.cpp
     ui/beygram/beygram_appearance.h
+    ui/beygram/beygram_chat_appearance.cpp
+    ui/beygram/beygram_chat_appearance.h
+    ui/beygram/beygram_design_system.cpp
+    ui/beygram/beygram_design_system.h
+    ui/beygram/beygram_gl_backdrop.cpp
+    ui/beygram/beygram_gl_backdrop.h
+    ui/beygram/beygram_glass.cpp
+    ui/beygram/beygram_glass.h
     ui/beygram/beygram_theme.cpp
     ui/beygram/beygram_theme.h
     ui/chat/attach/attach_item_single_file_preview.cpp

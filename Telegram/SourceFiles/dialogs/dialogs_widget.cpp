@@ -11,6 +11,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_chat_filters.h"
 #include "apiwrap.h"
 #include "base/qt/qt_key_modifiers.h"
+#include "beygram/music/beygram_mini_player.h"
+#include "beygram/music/beygram_music_service.h"
 #include "base/call_delayed.h"
 #include "base/options.h"
 #include "boxes/peers/community_box.h"
@@ -4791,6 +4793,27 @@ void Widget::updateControlsGeometry() {
 	putBottomButton(_updateTelegram);
 	putBottomButton(_downloadBar);
 	putBottomButton(_loadMoreChats);
+	if (_layout != Layout::Child) {
+		if (!_beygramMiniPlayer) {
+			auto &svc = BeyGram::Music::BeyGramMusicService::Instance();
+			_beygramMiniPlayer.create(this, &svc.model());
+			_beygramMiniPlayer->setCallbacks(
+				[] { BeyGram::Music::BeyGramMusicService::Instance().togglePlayPause(); },
+				[] { BeyGram::Music::BeyGramMusicService::Instance().next(); },
+				[] { BeyGram::Music::BeyGramMusicService::Instance().openPlayerWindow(); });
+			svc.model().stateChanges(
+			) | rpl::on_next([=] {
+				const auto hasTrack = (BeyGram::Music::BeyGramMusicService::Instance()
+					.model()
+					.currentTrack() != nullptr);
+				_beygramMiniPlayer->refresh();
+				_beygramMiniPlayer->setVisible(hasTrack);
+				updateControlsGeometry();
+			}, _beygramMiniPlayer->lifetime());
+			_beygramMiniPlayer->setVisible(svc.model().currentTrack() != nullptr);
+		}
+		putBottomButton(_beygramMiniPlayer);
+	}
 	if (_connecting) {
 		_connecting->setBottomSkip(bottomSkip);
 	}
