@@ -9767,4 +9767,20 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_beygram_design_motion_reduced" = "Reduced";
 "lng_beygram_design_motion_instant" = "Instant";
 
+"lng_beygram_music_idle" = "Nothing playing";
+"lng_beygram_music_toggle_view" = "Mini / Full";
+"lng_beygram_music_no_lyrics" = "No synchronized lyrics";
+"lng_beygram_music_shuffle" = "Shuffle";
+"lng_beygram_music_repeat" = "Repeat";
+"lng_beygram_music_tab_queue" = "Queue & History";
+"lng_beygram_music_tab_yandex" = "Yandex Music";
+"lng_beygram_music_tab_eq" = "Equalizer & BG Mix";
+"lng_beygram_music_yandex_not_configured" = "Yandex Music OAuth keys are not configured";
+"lng_beygram_music_yandex_signed_out" = "Sign in to Yandex Music";
+"lng_beygram_music_yandex_login" = "Sign in (Device Code)";
+"lng_beygram_music_yandex_wave" = "My Wave";
+"lng_beygram_music_yandex_likes" = "Liked Tracks";
+"lng_beygram_music_search_placeholder" = "Search tracks, albums, artists...";
+"lng_beygram_music_search_btn" = "Search";
+
 // Keys finished

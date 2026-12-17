@@ -364,6 +364,17 @@ PRIVATE
     boxes/peers/tag_info_box.h
     boxes/peers/verify_peers_box.cpp
     boxes/peers/verify_peers_box.h
+    beygram/music/beygram_lyrics_engine.cpp
+    beygram/music/beygram_lyrics_engine.h
+    beygram/music/beygram_music_model.cpp
+    beygram/music/beygram_music_model.h
+    beygram/music/beygram_music_player_widget.cpp
+    beygram/music/beygram_music_player_widget.h
+    beygram/music/beygram_smtc_bridge.cpp
+    beygram/music/beygram_smtc_bridge.h
+    beygram/music/yandex_music_client.cpp
+    beygram/music/yandex_music_client.h
+    beygram/music/yandex_music_types.h
     boxes/about_box.cpp
     boxes/about_box.h
     boxes/about_sponsored_box.cpp
