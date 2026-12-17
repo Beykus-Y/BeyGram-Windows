@@ -259,6 +259,35 @@ void BeyGramAudioEngine::setVolume(double volume01) {
 	_volume.store(std::clamp(volume01, 0.0, 1.0));
 }
 
+void BeyGramAudioEngine::setDuckingFactor(double factor01) {
+	_ducking.store(std::clamp(factor01, 0.1, 1.0));
+}
+
+void BeyGramAudioEngine::crossfadeToSource(
+		const QString &trackId,
+		const QString &pathOrUrl,
+		int crossfadeMs) {
+	if (!_playing.load() || crossfadeMs <= 0) {
+		playSource(trackId, pathOrUrl, false);
+		return;
+	}
+	const auto parsed = QUrl(pathOrUrl);
+	if (parsed.scheme().startsWith(u"http"_q)) {
+		const auto cached = cacheFilePathFor(trackId, pathOrUrl);
+		if (!QFileInfo::exists(cached)) {
+			playSource(trackId, pathOrUrl, false);
+			return;
+		}
+		std::lock_guard<std::mutex> lock(_crossfadeMutex);
+		_incomingDeckPath = cached;
+		_incomingCrossfadeMs = crossfadeMs;
+		return;
+	}
+	std::lock_guard<std::mutex> lock(_crossfadeMutex);
+	_incomingDeckPath = pathOrUrl;
+	_incomingCrossfadeMs = crossfadeMs;
+}
+
 void BeyGramAudioEngine::setEqualizer(const EqualizerSettings &eq) {
 	{
 		std::lock_guard<std::mutex> lock(_dspMutex);
@@ -481,7 +510,8 @@ void BeyGramAudioEngine::startDecodeThread(
 						}
 					}
 
-					const auto vol = static_cast<float>(_volume.load() * mixGain);
+					const auto vol = static_cast<float>(
+						_volume.load() * _ducking.load() * mixGain);
 					std::vector<int16_t> pcm16(static_cast<size_t>(converted) * kChannels);
 					for (int i = 0; i < converted; ++i) {
 						auto l = floatPcm[i * 2];

@@ -25,8 +25,8 @@ https://github.com/Beykus-Y/BeyGram-Windows/blob/DEV/LEGAL
 namespace BeyGram::Music {
 
 BeyGramMiniPlayer::BeyGramMiniPlayer(
-	BeyGramMusicModel *model,
-	QWidget *parent)
+	QWidget *parent,
+	BeyGramMusicModel *model)
 : QWidget(parent)
 , _model(model) {
 	setFixedHeight(64);

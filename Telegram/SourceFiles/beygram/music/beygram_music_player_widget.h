@@ -7,12 +7,9 @@ https://github.com/Beykus-Y/BeyGram-Windows/blob/DEV/LEGAL
 */
 #pragma once
 
-#include "beygram/music/beygram_audio_engine.h"
 #include "beygram/music/beygram_lyrics_engine.h"
 #include "beygram/music/beygram_mini_player.h"
-#include "beygram/music/beygram_music_model.h"
-#include "beygram/music/beygram_smtc_bridge.h"
-#include "beygram/music/yandex_music_client.h"
+#include "beygram/music/beygram_music_service.h"
 #include "ui/beygram/beygram_theme.h"
 
 #include <QtCore/QTimer>
@@ -45,8 +42,8 @@ public:
 	void setExpanded(bool expanded);
 	[[nodiscard]] bool isExpanded() const { return _expanded; }
 
-	[[nodiscard]] BeyGramMusicModel &model() { return _model; }
-	[[nodiscard]] YandexMusicClient &yandex() { return _yandex; }
+	[[nodiscard]] BeyGramMusicModel &model() { return BeyGramMusicService::Instance().model(); }
+	[[nodiscard]] YandexMusicClient &yandex() { return BeyGramMusicService::Instance().yandex(); }
 
 protected:
 	void paintEvent(QPaintEvent *event) override;
@@ -65,13 +62,6 @@ private:
 	void runYandexSearch();
 
 	QString _tdataDir;
-	BeyGramMusicModel _model;
-	BeyGramAudioEngine _audio;
-	YandexMusicClient _yandex;
-	LyricsEngine _lyricsEngine;
-	SmtcBridge _smtc;
-	LyricsDocument _currentLyrics;
-
 	bool _expanded = true;
 	double _wavePhase = 0.0;
 	QTimer _animTimer;

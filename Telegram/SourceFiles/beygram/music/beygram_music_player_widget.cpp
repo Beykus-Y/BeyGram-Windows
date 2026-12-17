@@ -43,11 +43,6 @@ BeyGramMusicPlayerWidget::BeyGramMusicPlayerWidget(
 	QWidget *parent)
 : QWidget(parent)
 , _tdataDir(tdataDir)
-, _model(this)
-, _audio(this)
-, _yandex(this)
-, _lyricsEngine(this)
-, _smtc(this)
 , _activeColors(Ui::BeyGram::TokensFor(
 	Ui::BeyGram::ThemePreset::Warm,
 	Ui::BeyGram::ThemeMode::Dark,
@@ -57,63 +52,24 @@ BeyGramMusicPlayerWidget::BeyGramMusicPlayerWidget(
 	_glBackdrop->setMotionPreset(Ui::BeyGram::CurrentDesignProfile().motion);
 	_glBackdrop->lower();
 
-	_model.setStorageDir(_tdataDir);
-	_model.loadState();
-	_audio.setCacheDir(_tdataDir + u"/beygram_music_cache"_q);
-	_audio.setVolume(_model.volume());
-	_audio.setEqualizer(_model.equalizer());
-	_audio.setBgMix(_model.bgMix());
-	_audio.setOnTrackFinished([this] {
-		_model.next();
-		playCurrentTrack();
-		refreshTrackUi();
-		refreshLyricsForCurrentTrack();
-	});
-	_yandex.loadSession(_tdataDir);
+	auto &service = BeyGramMusicService::Instance();
+	service.initialize(_tdataDir);
 
 	setupUi();
-	_smtc.setCallbacks(
-		[this] {
-			if (_audio.isPlaying()) {
-				_audio.pause();
-				_model.setPlaying(false);
-			} else {
-				_audio.resume();
-				_model.setPlaying(true);
-			}
-			refreshTrackUi();
-		},
-		[this] {
-			_model.next();
-			playCurrentTrack();
-			refreshTrackUi();
-			refreshLyricsForCurrentTrack();
-		},
-		[this] {
-			_model.previous();
-			playCurrentTrack();
-			refreshTrackUi();
-			refreshLyricsForCurrentTrack();
-		},
-		[this] {
-			_audio.stop();
-			_model.setPlaying(false);
-			_model.setPositionMs(0);
-			refreshTrackUi();
-		});
-	_smtc.installGlobalMediaKeys();
-	_smtc.attachWindow(this);
 
 	_animTimer.setInterval(33);
 	QObject::connect(&_animTimer, &QTimer::timeout, this, [this] {
-		if (_model.isPlaying() || _audio.isPlaying()) {
+		auto &svc = BeyGramMusicService::Instance();
+		auto &model = svc.model();
+		auto &audio = svc.audio();
+		if (model.isPlaying() || audio.isPlaying()) {
 			_wavePhase += 0.12;
-			if (_audio.isPlaying()) {
-				_model.setPositionMs(_audio.positionMs());
+			if (audio.isPlaying()) {
+				model.setPositionMs(audio.positionMs());
 			} else {
-				_model.setPositionMs(_model.positionMs() + 33);
+				model.setPositionMs(model.positionMs() + 33);
 			}
-			const auto spectrum = _audio.spectrum24();
+			const auto spectrum = audio.spectrum24();
 			float energySum = 0.0f;
 			for (const auto v : spectrum) {
 				energySum += v;
@@ -124,18 +80,19 @@ BeyGramMusicPlayerWidget::BeyGramMusicPlayerWidget(
 			if (_miniPlayer) {
 				_miniPlayer->refresh();
 			}
-			const auto dur = _audio.durationMs();
+			const auto dur = audio.durationMs();
 			if (dur > 0 && _seekSlider && !_seekSlider->isSliderDown()) {
 				_seekSlider->setValue(static_cast<int>(
-					std::clamp<qint64>(1000 * _model.positionMs() / dur, 0, 1000)));
+					std::clamp<qint64>(1000 * model.positionMs() / dur, 0, 1000)));
 			}
+			const auto &lyrics = svc.currentLyrics();
 			const auto sample = LyricsEngine::SampleAt(
-				_currentLyrics,
-				_model.positionMs());
+				lyrics,
+				model.positionMs());
 			if (sample.activePhraseIndex >= 0
 				&& sample.activePhraseIndex < static_cast<int>(
-					_currentLyrics.kineticPhrases.size())) {
-				const auto &phrase = _currentLyrics.kineticPhrases[
+					lyrics.kineticPhrases.size())) {
+				const auto &phrase = lyrics.kineticPhrases[
 					sample.activePhraseIndex];
 				QStringList words;
 				for (int i = 0; i < static_cast<int>(phrase.words.size()); ++i) {
@@ -158,7 +115,8 @@ BeyGramMusicPlayerWidget::BeyGramMusicPlayerWidget(
 }
 
 BeyGramMusicPlayerWidget::~BeyGramMusicPlayerWidget() {
-	_model.saveState();
+	// Playback continues in BeyGramMusicService after closing the window.
+	BeyGramMusicService::Instance().model().saveState();
 }
 
 void BeyGramMusicPlayerWidget::setExpanded(bool expanded) {
@@ -212,12 +170,13 @@ void BeyGramMusicPlayerWidget::paintEvent(QPaintEvent *event) {
 	auto barColor = colors.accent;
 	barColor.setAlpha(190);
 	p.setBrush(barColor);
-	const auto spectrum = _audio.spectrum24();
+	const auto spectrum = BeyGramMusicService::Instance().audio().spectrum24();
+	const auto playingNow = BeyGramMusicService::Instance().model().isPlaying();
 	for (int i = 0; i < kWaveBarsCount; ++i) {
 		const auto live = spectrum[static_cast<size_t>(i)];
-		const auto amp = (_audio.isPlaying() && live > 0.01f)
+		const auto amp = (BeyGramMusicService::Instance().audio().isPlaying() && live > 0.01f)
 			? std::clamp(static_cast<double>(live), 0.12, 1.0)
-			: (_model.isPlaying()
+			: (playingNow
 				? (0.25 + 0.65 * std::abs(std::sin(_wavePhase + i * 0.45)))
 				: 0.15);
 		const auto h = static_cast<int>(waveHeight * amp);
@@ -258,22 +217,17 @@ void BeyGramMusicPlayerWidget::setupUi() {
 	header->addWidget(_fullscreenBtn);
 	root->addLayout(header);
 
-	_miniPlayer = new BeyGramMiniPlayer(&_model, this);
+	_miniPlayer = new BeyGramMiniPlayer(
+		this,
+		&BeyGramMusicService::Instance().model());
 	_miniPlayer->setVisible(false);
 	_miniPlayer->setCallbacks(
 		[this] {
-			if (_model.isPlaying()) {
-				_audio.pause();
-				_model.setPlaying(false);
-			} else {
-				_audio.resume();
-				_model.setPlaying(true);
-			}
+			BeyGramMusicService::Instance().togglePlayPause();
 			refreshTrackUi();
 		},
 		[this] {
-			_model.next();
-			playCurrentTrack();
+			BeyGramMusicService::Instance().next();
 			refreshTrackUi();
 			refreshLyricsForCurrentTrack();
 		},
@@ -297,11 +251,13 @@ void BeyGramMusicPlayerWidget::setupUi() {
 	_repeatBtn = new QPushButton(tr::lng_beygram_music_repeat(tr::now), this);
 	_smartPreviewBtn = new QPushButton(tr::lng_beygram_music_smart_preview(tr::now), this);
 	_smartPreviewBtn->setCheckable(true);
-	_smartPreviewBtn->setChecked(_model.smartPreviewEnabled());
+	_smartPreviewBtn->setChecked(
+		BeyGramMusicService::Instance().model().smartPreviewEnabled());
 	_profileMusicBtn = new QPushButton(tr::lng_beygram_music_set_profile(tr::now), this);
 	_volumeSlider = new QSlider(Qt::Horizontal, this);
 	_volumeSlider->setRange(0, 100);
-	_volumeSlider->setValue(static_cast<int>(_model.volume() * 100));
+	_volumeSlider->setValue(static_cast<int>(
+		BeyGramMusicService::Instance().model().volume() * 100));
 	_volumeSlider->setMaximumWidth(110);
 
 	controls->addWidget(prevBtn);
@@ -316,11 +272,12 @@ void BeyGramMusicPlayerWidget::setupUi() {
 	root->addLayout(controls);
 
 	QObject::connect(_smartPreviewBtn, &QPushButton::toggled, this, [this](bool on) {
-		_model.setSmartPreviewEnabled(on);
+		BeyGramMusicService::Instance().model().setSmartPreviewEnabled(on);
 	});
 	QObject::connect(_profileMusicBtn, &QPushButton::clicked, this, [this] {
-		if (const auto *track = _model.currentTrack()) {
-			_model.setProfileMusic({
+		auto &model = BeyGramMusicService::Instance().model();
+		if (const auto *track = model.currentTrack()) {
+			model.setProfileMusic({
 				track->id,
 				track->title,
 				track->artist,
@@ -330,53 +287,45 @@ void BeyGramMusicPlayerWidget::setupUi() {
 	});
 
 	QObject::connect(prevBtn, &QPushButton::clicked, this, [this] {
-		_model.previous();
-		playCurrentTrack();
+		BeyGramMusicService::Instance().previous();
 		refreshTrackUi();
 		refreshLyricsForCurrentTrack();
 	});
 	QObject::connect(_playPauseBtn, &QPushButton::clicked, this, [this] {
-		if (_model.isPlaying()) {
-			_audio.pause();
-			_model.setPlaying(false);
-		} else {
-			if (_audio.durationMs() > 0) {
-				_audio.resume();
-			} else {
-				playCurrentTrack();
-			}
-			_model.setPlaying(true);
-		}
+		BeyGramMusicService::Instance().togglePlayPause();
 		refreshTrackUi();
 	});
 	QObject::connect(nextBtn, &QPushButton::clicked, this, [this] {
-		_model.next();
-		playCurrentTrack();
+		BeyGramMusicService::Instance().next();
 		refreshTrackUi();
 		refreshLyricsForCurrentTrack();
 	});
 	QObject::connect(_seekSlider, &QSlider::sliderReleased, this, [this] {
-		const auto dur = _audio.durationMs();
+		auto &svc = BeyGramMusicService::Instance();
+		const auto dur = svc.audio().durationMs();
 		if (dur > 0) {
 			const auto target = dur * _seekSlider->value() / 1000;
-			_audio.seekMs(target);
-			_model.setPositionMs(target);
+			svc.audio().seekMs(target);
+			svc.model().setPositionMs(target);
 		}
 	});
 	QObject::connect(_shuffleBtn, &QPushButton::clicked, this, [this] {
-		_model.setShuffle(!_model.shuffle());
+		auto &model = BeyGramMusicService::Instance().model();
+		model.setShuffle(!model.shuffle());
 	});
 	QObject::connect(_repeatBtn, &QPushButton::clicked, this, [this] {
-		const auto nextMode = (_model.repeat() == RepeatMode::Off)
+		auto &model = BeyGramMusicService::Instance().model();
+		const auto nextMode = (model.repeat() == RepeatMode::Off)
 			? RepeatMode::All
-			: (_model.repeat() == RepeatMode::All)
+			: (model.repeat() == RepeatMode::All)
 			? RepeatMode::One
 			: RepeatMode::Off;
-		_model.setRepeat(nextMode);
+		model.setRepeat(nextMode);
 	});
 	QObject::connect(_volumeSlider, &QSlider::valueChanged, this, [this](int val) {
-		_model.setVolume(val / 100.0);
-		_audio.setVolume(val / 100.0);
+		auto &svc = BeyGramMusicService::Instance();
+		svc.model().setVolume(val / 100.0);
+		svc.audio().setVolume(val / 100.0);
 	});
 
 	_tabs = new QTabWidget(this);
@@ -394,10 +343,11 @@ void BeyGramMusicPlayerWidget::setupUi() {
 	auto *yandexPage = new QWidget(this);
 	auto *yLayout = new QVBoxLayout(yandexPage);
 	_yandexStatusLabel = new QLabel(yandexPage);
-	if (!_yandex.isConfigured()) {
+	auto &yandex = BeyGramMusicService::Instance().yandex();
+	if (!yandex.isConfigured()) {
 		_yandexStatusLabel->setText(tr::lng_beygram_music_yandex_not_configured(tr::now));
-	} else if (_yandex.isAuthenticated()) {
-		_yandexStatusLabel->setText(_yandex.session().displayName);
+	} else if (yandex.isAuthenticated()) {
+		_yandexStatusLabel->setText(yandex.session().displayName);
 	} else {
 		_yandexStatusLabel->setText(tr::lng_beygram_music_yandex_signed_out(tr::now));
 	}
@@ -407,9 +357,9 @@ void BeyGramMusicPlayerWidget::setupUi() {
 	auto *loginBtn = new QPushButton(tr::lng_beygram_music_yandex_login(tr::now), yandexPage);
 	auto *waveBtn = new QPushButton(tr::lng_beygram_music_yandex_wave(tr::now), yandexPage);
 	auto *likesBtn = new QPushButton(tr::lng_beygram_music_yandex_likes(tr::now), yandexPage);
-	loginBtn->setEnabled(_yandex.isConfigured());
-	waveBtn->setEnabled(_yandex.isConfigured() && _yandex.isAuthenticated());
-	likesBtn->setEnabled(_yandex.isConfigured() && _yandex.isAuthenticated());
+	loginBtn->setEnabled(yandex.isConfigured());
+	waveBtn->setEnabled(yandex.isConfigured() && yandex.isAuthenticated());
+	likesBtn->setEnabled(yandex.isConfigured() && yandex.isAuthenticated());
 	yActions->addWidget(loginBtn);
 	yActions->addWidget(waveBtn);
 	yActions->addWidget(likesBtn);
@@ -419,7 +369,7 @@ void BeyGramMusicPlayerWidget::setupUi() {
 	_searchInput = new QLineEdit(yandexPage);
 	_searchInput->setPlaceholderText(tr::lng_beygram_music_search_placeholder(tr::now));
 	auto *searchBtn = new QPushButton(tr::lng_beygram_music_search_btn(tr::now), yandexPage);
-	searchBtn->setEnabled(_yandex.isConfigured());
+	searchBtn->setEnabled(yandex.isConfigured());
 	searchRow->addWidget(_searchInput, 1);
 	searchRow->addWidget(searchBtn);
 	yLayout->addLayout(searchRow);
@@ -448,8 +398,9 @@ void BeyGramMusicPlayerWidget::setupUi() {
 	const auto addPreset = [&](const QString &name, EqPreset preset) {
 		auto *btn = new QPushButton(name, eqPage);
 		QObject::connect(btn, &QPushButton::clicked, this, [this, preset] {
-			_model.applyEqPreset(preset);
-			_audio.setEqualizer(_model.equalizer());
+			auto &svc = BeyGramMusicService::Instance();
+			svc.model().applyEqPreset(preset);
+			svc.audio().setEqualizer(svc.model().equalizer());
 		});
 		eqPresets->addWidget(btn);
 	};
@@ -467,14 +418,16 @@ void BeyGramMusicPlayerWidget::setupUi() {
 		auto *col = new QVBoxLayout();
 		auto *slider = new QSlider(Qt::Vertical, eqPage);
 		slider->setRange(-12, 12);
-		slider->setValue(static_cast<int>(_model.equalizer().bandsDb[i]));
+		slider->setValue(static_cast<int>(
+			BeyGramMusicService::Instance().model().equalizer().bandsDb[i]));
 		QObject::connect(slider, &QSlider::valueChanged, this, [this, i](int db) {
-			auto eq = _model.equalizer();
+			auto &svc = BeyGramMusicService::Instance();
+			auto eq = svc.model().equalizer();
 			eq.enabled = true;
 			eq.preset = EqPreset::Custom;
 			eq.bandsDb[i] = db;
-			_model.setEqualizer(eq);
-			_audio.setEqualizer(eq);
+			svc.model().setEqualizer(eq);
+			svc.audio().setEqualizer(eq);
 		});
 		col->addWidget(slider, 1);
 		col->addWidget(new QLabel(QString::fromLatin1(labels[i]), eqPage));
@@ -487,54 +440,21 @@ void BeyGramMusicPlayerWidget::setupUi() {
 }
 
 void BeyGramMusicPlayerWidget::playCurrentTrack() {
-	const auto *track = _model.currentTrack();
-	if (!track) {
-		_audio.stop();
-		return;
-	}
-	if (track->source == TrackSource::YandexMusic
-		&& track->streamOrPath.isEmpty()
-		&& _yandex.isAuthenticated()) {
-		const auto id = track->id;
-		const auto preview = _model.smartPreviewEnabled();
-		_yandex.resolveStreamUrl(
-			id,
-			[this, id, preview](QString url, YandexApiError err) {
-				if (err.ok() && !url.isEmpty()) {
-					_audio.playSource(id, url, preview);
-				} else if (!err.message.isEmpty() && _yandexStatusLabel) {
-					_yandexStatusLabel->setText(err.message);
-				}
-			});
-	} else if (!track->streamOrPath.isEmpty()) {
-		_audio.playSource(
-			track->id,
-			track->streamOrPath,
-			_model.smartPreviewEnabled());
-	}
+	BeyGramMusicService::Instance().playCurrentTrack();
 }
 
 void BeyGramMusicPlayerWidget::refreshTrackUi() {
-	const auto *track = _model.currentTrack();
+	const auto &model = BeyGramMusicService::Instance().model();
+	const auto *track = model.currentTrack();
 	if (!track) {
 		_titleLabel->setText(tr::lng_beygram_music_idle(tr::now));
 		_artistLabel->setText(QString());
 		_playPauseBtn->setText(u">"_q);
-		_smtc.clearMetadata();
 		return;
 	}
 	_titleLabel->setText(track->title);
 	_artistLabel->setText(track->artist);
-	_playPauseBtn->setText(_model.isPlaying() ? u"||"_q : u">"_q);
-	_smtc.updateMetadata({
-		track->title,
-		track->artist,
-		track->album,
-		track->artworkUrl,
-		_model.isPlaying(),
-		track->durationMs,
-		_model.positionMs(),
-	});
+	_playPauseBtn->setText(model.isPlaying() ? u"||"_q : u">"_q);
 	refreshCoverAccent(track->artworkUrl);
 	if (_miniPlayer) {
 		_miniPlayer->refresh();
@@ -573,63 +493,27 @@ void BeyGramMusicPlayerWidget::refreshCoverAccent(const QString &artworkUrl) {
 }
 
 void BeyGramMusicPlayerWidget::refreshLyricsForCurrentTrack() {
-	const auto *track = _model.currentTrack();
-	if (!track) {
-		_currentLyrics = {};
-		_lyricsLabel->setText(tr::lng_beygram_music_no_lyrics(tr::now));
-		return;
-	}
-	if (track->source == TrackSource::YandexMusic
-		&& _yandex.isAuthenticated()) {
-		_yandex.fetchLyrics(
-			track->id,
-			[this, trackCopy = *track](YandexLyrics res, YandexApiError err) {
-				if (err.ok() && !res.rawLrc.isEmpty()) {
-					_currentLyrics = LyricsEngine::ParseLrc(
-						res.rawLrc,
-						res.source,
-						trackCopy.durationMs);
-					return;
-				}
-				_lyricsEngine.fetchFromLrcLib(
-					trackCopy.artist,
-					trackCopy.title,
-					static_cast<int>(trackCopy.durationMs / 1000),
-					[this](LyricsDocument doc, bool ok) {
-						if (ok) {
-							_currentLyrics = std::move(doc);
-						}
-					});
-			});
-	} else {
-		_lyricsEngine.fetchFromLrcLib(
-			track->artist,
-			track->title,
-			static_cast<int>(track->durationMs / 1000),
-			[this](LyricsDocument doc, bool ok) {
-				if (ok) {
-					_currentLyrics = std::move(doc);
-				}
-			});
-	}
+	BeyGramMusicService::Instance().refreshLyricsForCurrentTrack();
 }
 
 void BeyGramMusicPlayerWidget::refreshQueueAndHistory() {
 	if (!_queueList || !_historyList) {
 		return;
 	}
+	const auto &model = BeyGramMusicService::Instance().model();
 	_queueList->clear();
-	for (const auto &t : _model.queue()) {
+	for (const auto &t : model.queue()) {
 		_queueList->addItem(u"%1 — %2"_q.arg(t.artist, t.title));
 	}
 	_historyList->clear();
-	for (const auto &t : _model.history()) {
+	for (const auto &t : model.history()) {
 		_historyList->addItem(u"%1 — %2"_q.arg(t.artist, t.title));
 	}
 }
 
 void BeyGramMusicPlayerWidget::startYandexDeviceLogin() {
-	_yandex.requestDeviceCode([this](YandexDeviceCode code, YandexApiError err) {
+	auto &yandex = BeyGramMusicService::Instance().yandex();
+	yandex.requestDeviceCode([this](YandexDeviceCode code, YandexApiError err) {
 		if (!err.ok()) {
 			_yandexStatusLabel->setText(err.message);
 			return;
@@ -641,11 +525,13 @@ void BeyGramMusicPlayerWidget::startYandexDeviceLogin() {
 			std::max(3, code.intervalSeconds) * 1000,
 			this,
 			[this, dc = code.deviceCode] {
-				_yandex.pollDeviceToken(
+				auto &y = BeyGramMusicService::Instance().yandex();
+				y.pollDeviceToken(
 					dc,
 					[this](YandexAuthSession session, YandexApiError pErr) {
 						if (pErr.ok()) {
-							_yandex.saveSession(_tdataDir);
+							BeyGramMusicService::Instance().yandex().saveSession(
+								_tdataDir);
 							_yandexStatusLabel->setText(session.displayName);
 						} else {
 							_yandexStatusLabel->setText(pErr.message);
@@ -656,7 +542,7 @@ void BeyGramMusicPlayerWidget::startYandexDeviceLogin() {
 }
 
 void BeyGramMusicPlayerWidget::loadYandexMyWave() {
-	_yandex.fetchMyWave(
+	BeyGramMusicService::Instance().yandex().fetchMyWave(
 		QString(),
 		[this](YandexWaveBatch batch, YandexApiError err) {
 			if (!err.ok()) {
@@ -681,7 +567,7 @@ void BeyGramMusicPlayerWidget::loadYandexMyWave() {
 				_yandexResults->addItem(
 					u"%1 — %2"_q.arg(t.artistsDisplay(), t.title));
 			}
-			_model.setQueue(std::move(items), 0);
+			BeyGramMusicService::Instance().model().setQueue(std::move(items), 0);
 			playCurrentTrack();
 			refreshTrackUi();
 			refreshQueueAndHistory();
@@ -690,7 +576,7 @@ void BeyGramMusicPlayerWidget::loadYandexMyWave() {
 }
 
 void BeyGramMusicPlayerWidget::loadYandexLikes() {
-	_yandex.fetchLikedTracks(
+	BeyGramMusicService::Instance().yandex().fetchLikedTracks(
 		[this](std::vector<YandexTrack> tracks, YandexApiError err) {
 			if (!err.ok()) {
 				_yandexStatusLabel->setText(err.message);
@@ -714,7 +600,7 @@ void BeyGramMusicPlayerWidget::loadYandexLikes() {
 				_yandexResults->addItem(
 					u"%1 — %2"_q.arg(t.artistsDisplay(), t.title));
 			}
-			_model.setQueue(std::move(items), 0);
+			BeyGramMusicService::Instance().model().setQueue(std::move(items), 0);
 			playCurrentTrack();
 			refreshTrackUi();
 			refreshQueueAndHistory();
@@ -726,7 +612,9 @@ void BeyGramMusicPlayerWidget::runYandexSearch() {
 	if (q.isEmpty()) {
 		return;
 	}
-	_yandex.search(q, [this](YandexSearchResult res, YandexApiError err) {
+	BeyGramMusicService::Instance().yandex().search(
+		q,
+		[this](YandexSearchResult res, YandexApiError err) {
 		if (!err.ok()) {
 			_yandexStatusLabel->setText(err.message);
 			return;

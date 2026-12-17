@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "beygram/features/beygram_stealth.h"
 #include "beygram/features/beygram_triggers.h"
+#include "beygram/music/beygram_music_service.h"
 #include "beygram/network/mihomo_manager.h"
 
 #include "data/data_abstract_structure.h"
@@ -268,6 +269,7 @@ void Application::closeAdditionalWindows() {
 }
 
 Application::~Application() {
+	BeyGram::Music::BeyGramMusicService::Instance().shutdown();
 	BeyGram::Network::MihomoManager::Instance().stop();
 	if (_savedWindows) {
 		_savedWindows->writeNow();
@@ -328,6 +330,7 @@ void Application::run() {
 		const auto tdataDir = cWorkingDir() + u"tdata"_q;
 		BeyGram::Features::StealthManager::Instance().load(tdataDir);
 		BeyGram::Features::TriggerWordsEngine::Instance().load(tdataDir);
+		BeyGram::Music::BeyGramMusicService::Instance().initialize(tdataDir);
 		auto &mihomo = BeyGram::Network::MihomoManager::Instance();
 		mihomo.setDataDir(tdataDir);
 		mihomo.loadSettings();

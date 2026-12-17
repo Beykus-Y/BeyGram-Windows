@@ -33,7 +33,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/info_memento.h"
 #include "lang/lang_keys.h"
 #include "main/main_account.h"
-#include "beygram/music/beygram_music_player_widget.h"
+#include "beygram/music/beygram_music_service.h"
 #include "main/main_app_config.h"
 #include "main/main_domain.h"
 #include "main/main_session.h"
@@ -817,24 +817,7 @@ void MainMenu::setupMenu() {
 		tr::lng_beygram_menu_music(),
 		{ &st::menuIconUnmute }
 	)->setClickedCallback([=] {
-		static QPointer<BeyGram::Music::BeyGramMusicPlayerWidget> sPlayerWindow;
-		if (!sPlayerWindow) {
-			sPlayerWindow = new BeyGram::Music::BeyGramMusicPlayerWidget(
-				cWorkingDir() + u"tdata"_q);
-			sPlayerWindow->setAttribute(Qt::WA_DeleteOnClose, true);
-			sPlayerWindow->setWindowTitle(tr::lng_beygram_menu_music(tr::now));
-			sPlayerWindow->resize(520, 680);
-		}
-		const auto &profile = Ui::BeyGram::CurrentDesignProfile();
-		const auto dark = (st::windowBg->c.lightness() < 128);
-		Ui::BeyGram::ApplyWindowBackdrop(
-			sPlayerWindow,
-			profile.style,
-			profile.glassQuality,
-			dark);
-		sPlayerWindow->show();
-		sPlayerWindow->raise();
-		sPlayerWindow->activateWindow();
+		BeyGram::Music::BeyGramMusicService::Instance().openPlayerWindow();
 	});
 
 	addAction(

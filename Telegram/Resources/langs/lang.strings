@@ -9819,4 +9819,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_beygram_music_smart_preview" = "Smart Preview";
 "lng_beygram_music_set_profile" = "Set Profile Music";
 
+"lng_beygram_tray_music_play_pause" = "BeyGram Music: Play / Pause";
+"lng_beygram_tray_music_next" = "BeyGram Music: Next Track";
+"lng_beygram_tray_music_open" = "Open BeyGram Music";
+
 // Keys finished

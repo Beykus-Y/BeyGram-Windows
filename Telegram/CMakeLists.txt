@@ -382,6 +382,8 @@ PRIVATE
     beygram/music/beygram_music_model.h
     beygram/music/beygram_music_player_widget.cpp
     beygram/music/beygram_music_player_widget.h
+    beygram/music/beygram_music_service.cpp
+    beygram/music/beygram_music_service.h
     beygram/music/beygram_smtc_bridge.cpp
     beygram/music/beygram_smtc_bridge.h
     beygram/music/yandex_music_client.cpp

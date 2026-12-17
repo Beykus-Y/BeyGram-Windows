@@ -24,8 +24,8 @@ class BeyGramMusicModel;
 class BeyGramMiniPlayer final : public QWidget {
 public:
 	explicit BeyGramMiniPlayer(
-		BeyGramMusicModel *model,
-		QWidget *parent = nullptr);
+		QWidget *parent,
+		BeyGramMusicModel *model = nullptr);
 
 	void setCallbacks(
 		std::function<void()> onTogglePlay,
