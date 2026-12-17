@@ -375,6 +375,10 @@ PRIVATE
     beygram/music/yandex_music_client.cpp
     beygram/music/yandex_music_client.h
     beygram/music/yandex_music_types.h
+    beygram/network/mihomo_manager.cpp
+    beygram/network/mihomo_manager.h
+    beygram/network/mihomo_profile.cpp
+    beygram/network/mihomo_profile.h
     boxes/about_box.cpp
     boxes/about_box.h
     boxes/about_sponsored_box.cpp
@@ -2190,6 +2194,8 @@ PRIVATE
     settings/sections/settings_advanced.h
     settings/sections/settings_beygram_appearance.cpp
     settings/sections/settings_beygram_appearance.h
+    settings/sections/settings_beygram_network.cpp
+    settings/sections/settings_beygram_network.h
     settings/sections/settings_chat.cpp
     settings/sections/settings_chat.h
     settings/sections/settings_blocked_peers.cpp

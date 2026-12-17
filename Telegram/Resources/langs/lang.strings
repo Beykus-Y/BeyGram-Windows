@@ -9783,4 +9783,18 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_beygram_music_search_placeholder" = "Search tracks, albums, artists...";
 "lng_beygram_music_search_btn" = "Search";
 
+"lng_beygram_network_title" = "BeyGram Network";
+"lng_beygram_network_core_section" = "Built-in Mihomo Core (Loopback SOCKS5)";
+"lng_beygram_network_status_disconnected" = "Disconnected";
+"lng_beygram_network_status_connecting" = "Connecting...";
+"lng_beygram_network_status_connected" = "Connected";
+"lng_beygram_network_status_error" = "Error";
+"lng_beygram_network_sub_placeholder" = "Subscription URL (YAML / URI / Base64)";
+"lng_beygram_network_import_btn" = "Import Subscription";
+"lng_beygram_network_connect_btn" = "Connect / Disconnect";
+"lng_beygram_network_test_delay_btn" = "Test Node Delays";
+"lng_beygram_network_auto_connect" = "Auto-connect on startup";
+"lng_beygram_network_auto_best" = "Auto-select lowest-latency node";
+"lng_beygram_network_copy_diag_btn" = "Copy Sanitized Network Log";
+
 // Keys finished
