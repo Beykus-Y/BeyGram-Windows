@@ -200,18 +200,47 @@ void FocusUnownedPrompt(int attemptsLeft = kPromptFocusAttempts) {
 // The owned overloads exist from Windows 11 24H2: on an older system the
 // factory or the credential lacks the interface, and the unowned ask runs
 // with the prompt brought forward by its class name instead.
+template <typename Manager = KeyCredentialManager>
+[[nodiscard]] std::optional<IAsyncOperation<KeyCredentialRetrievalResult>>
+TryRequestCreateOwned(
+		const winrt::hstring &name,
+		const WindowId &owner,
+		KeyCredentialCreationOption option) {
+	if constexpr (requires(const WindowId &w, const winrt::hstring &n, KeyCredentialCreationOption o) {
+		Manager::RequestCreateForWindowAsync(w, n, o);
+	}) {
+		return base::WinRT::Try([&] {
+			return Manager::RequestCreateForWindowAsync(owner, name, option);
+		});
+	}
+	return std::nullopt;
+}
+
+template <typename Cred = KeyCredential>
+[[nodiscard]] std::optional<IAsyncOperation<KeyCredentialOperationResult>>
+TryRequestSignOwned(
+		const Cred &credential,
+		const IBuffer &data,
+		const WindowId &owner) {
+	if constexpr (requires(const Cred &c, const WindowId &w, const IBuffer &d) {
+		c.template try_as<winrt::Windows::Security::Credentials::IKeyCredentialWithWindow>();
+	}) {
+		if (const auto owned = credential.template try_as<
+				winrt::Windows::Security::Credentials::IKeyCredentialWithWindow>()) {
+			return base::WinRT::Try([&] {
+				return owned.RequestSignForWindowAsync(owner, data);
+			});
+		}
+	}
+	return std::nullopt;
+}
+
 [[nodiscard]] IAsyncOperation<KeyCredentialRetrievalResult> RequestCreate(
 		const winrt::hstring &name,
 		const std::optional<WindowId> &owner) {
 	const auto option = KeyCredentialCreationOption::ReplaceExisting;
 	if (owner) {
-		auto owned = base::WinRT::Try([&] {
-			return KeyCredentialManager::RequestCreateForWindowAsync(
-				*owner,
-				name,
-				option);
-		});
-		if (owned) {
+		if (auto owned = TryRequestCreateOwned(name, *owner, option)) {
 			return std::move(*owned);
 		}
 	}
@@ -225,13 +254,8 @@ void FocusUnownedPrompt(int attemptsLeft = kPromptFocusAttempts) {
 		const IBuffer &data,
 		const std::optional<WindowId> &owner) {
 	if (owner) {
-		if (const auto owned = credential.try_as<IKeyCredentialWithWindow>()) {
-			auto request = base::WinRT::Try([&] {
-				return owned.RequestSignForWindowAsync(*owner, data);
-			});
-			if (request) {
-				return std::move(*request);
-			}
+		if (auto request = TryRequestSignOwned(credential, data, *owner)) {
+			return std::move(*request);
 		}
 	}
 	auto result = credential.RequestSignAsync(data);
