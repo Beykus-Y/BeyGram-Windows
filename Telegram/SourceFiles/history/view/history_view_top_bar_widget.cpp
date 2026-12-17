@@ -23,6 +23,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_chat.h"
 #include "data/data_folder.h"
 #include "data/data_forum.h"
+#include "ui/beygram/beygram_design_system.h"
+#include "ui/beygram/beygram_glass.h"
 #include "data/data_forum_topic.h"
 #include "data/data_group_call.h" // GroupCall::input.
 #include "data/data_peer_values.h"
@@ -541,7 +543,26 @@ void TopBarWidget::paintEvent(QPaintEvent *e) {
 		: -st::topBarHeight;
 	const auto slidingTop = std::max(selectedButtonsTop, searchFieldTop);
 
-	p.fillRect(QRect(0, 0, width(), st::topBarHeight), st::topBarBg);
+	const auto &dp = Ui::BeyGram::CurrentDesignProfile();
+	if (dp.style == Ui::BeyGram::DesignStyle::LiquidGlass
+		|| dp.style == Ui::BeyGram::DesignStyle::Signature) {
+		const auto dark = (st::windowBg->c.lightness() < 128);
+		auto colors = Ui::BeyGram::TokensFor(
+			Ui::BeyGram::ThemePreset::Warm,
+			dark ? Ui::BeyGram::ThemeMode::Dark : Ui::BeyGram::ThemeMode::Light,
+			dark);
+		colors.surface = st::topBarBg->c;
+		const auto tokens = Ui::BeyGram::ResolveDesignTokens(dp, colors, dark);
+		Ui::BeyGram::PaintGlassSurface(
+			p,
+			QRect(0, 0, width(), st::topBarHeight),
+			0,
+			tokens,
+			colors,
+			dark);
+	} else {
+		p.fillRect(QRect(0, 0, width(), st::topBarHeight), st::topBarBg);
+	}
 	if (slidingTop < 0) {
 		p.translate(0, slidingTop + st::topBarHeight);
 		paintTopBar(p);

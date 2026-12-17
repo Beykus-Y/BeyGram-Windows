@@ -2629,6 +2629,8 @@ PRIVATE
     ui/boxes/emoji_stake_box.h
     ui/boxes/peer_qr_box.cpp
     ui/boxes/peer_qr_box.h
+    ui/beygram/beygram_ambient_shader.cpp
+    ui/beygram/beygram_ambient_shader.h
     ui/beygram/beygram_appearance.cpp
     ui/beygram/beygram_appearance.h
     ui/beygram/beygram_design_system.cpp
