@@ -699,6 +699,8 @@ PRIVATE
     core/bank_card_click_handler.h
     core/base_integration.cpp
     core/base_integration.h
+    core/beygram_config.cpp
+    core/beygram_config.h
     core/changelogs.cpp
     core/changelogs.h
     core/click_handler_types.cpp

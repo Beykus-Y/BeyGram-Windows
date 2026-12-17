@@ -66,6 +66,8 @@ settings.local.json
 .env
 .env.local
 .env.*.local
+beygram.env
+*.beygram.env
 
 # Cursor IDE local settings (but keep .cursor/rules/)
 .cursor/*
