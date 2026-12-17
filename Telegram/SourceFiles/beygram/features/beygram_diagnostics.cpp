@@ -11,7 +11,6 @@ https://github.com/Beykus-Y/BeyGram-Windows/blob/DEV/LEGAL
 #include "beygram/features/beygram_stealth.h"
 #include "beygram/features/beygram_triggers.h"
 #include "beygram/music/beygram_music_service.h"
-#include "beygram/speech/bg_speech_engine.h"
 #include "core/beygram.h"
 #include "core/beygram_config.h"
 #include "ui/beygram/beygram_design_system.h"
@@ -68,9 +67,8 @@ QString BuildSanitizedDiagnosticsReport(const QStringList &networkLogs) {
 		.arg(musicModel.isPlaying() ? u"yes"_q : u"no"_q)
 		.arg(musicModel.equalizer().enabled ? u"on"_q : u"off"_q)
 		.arg(musicModel.bgMix().enabled ? u"on"_q : u"off"_q));
-	lines.push_back(u"BG Camera 2 Video Devices: %1 | BG Speech Worker: %2 | PowerSaving(ChatEffects): %3"_q
+	lines.push_back(u"BG Camera 2 Video Devices: %1 | Speech: native Telegram Dictation | PowerSaving(ChatEffects): %2"_q
 		.arg(BeyGram::Camera::BgCameraManager::Instance().enumerateVideoDevices().size())
-		.arg(BeyGram::Speech::BgSpeechEngine::Instance().isWorkerAvailable() ? u"ready"_q : u"missing"_q)
 		.arg(PowerSaving::On(PowerSaving::kChatEffects) ? u"on"_q : u"off"_q));
 
 	if (!networkLogs.isEmpty()) {

@@ -9830,10 +9830,5 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_beygram_camera_send" = "Send";
 "lng_beygram_camera_no_devices" = "No camera devices detected";
 "lng_beygram_camera_preview_ready" = "Recording ready for preview";
-"lng_beygram_speech_title" = "BG Speech (Transcription)";
-"lng_beygram_speech_worker_ready" = "Local BG Speech worker (tinyasr / whisper-cli) is ready";
-"lng_beygram_speech_worker_missing" = "Worker not found in tdata/speech/ (tinyasr.exe or whisper-cli.exe)";
-"lng_beygram_speech_model_placeholder" = "Path to GGML speech model (.bin)...";
-"lng_beygram_speech_pick_file" = "Transcribe Audio File...";
 
 // Keys finished

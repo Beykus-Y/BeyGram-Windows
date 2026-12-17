@@ -12,16 +12,16 @@ https://github.com/Beykus-Y/BeyGram-Windows/blob/DEV/LEGAL
 #include "beygram/features/beygram_diagnostics.h"
 #include "beygram/features/beygram_stealth.h"
 #include "beygram/features/beygram_triggers.h"
-#include "beygram/speech/bg_speech_dialog.h"
-#include "beygram/speech/bg_speech_engine.h"
 #include "core/application.h"
 #include "lang/lang_keys.h"
 #include "settings/sections/settings_beygram_appearance.h"
 #include "settings/sections/settings_beygram_network.h"
+#include "settings/sections/settings_dictation.h"
 #include "settings/sections/settings_main.h"
 #include "settings/settings_builder.h"
 #include "settings/settings_common.h"
 #include "settings/settings_common_session.h"
+#include "ui/layers/generic_box.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/widgets/fields/input_field.h"
@@ -185,19 +185,14 @@ void BeyGramHub::setupContent(
 		policy->experimentalBgCamera2,
 		[=](bool v) { policy->experimentalBgCamera2 = v; });
 
-	BeyGram::Speech::BgSpeechEngine::Instance().setDataDir(tdataDir);
-	BeyGram::Speech::BgSpeechEngine::Instance().loadConfig();
 	const auto videoCount = BeyGram::Camera::BgCameraManager::Instance()
 		.enumerateVideoDevices()
 		.size();
-	const auto speechReady = BeyGram::Speech::BgSpeechEngine::Instance()
-		.isWorkerAvailable();
 	content->add(
 		object_ptr<Ui::FlatLabel>(
 			content,
-			u"Camera devices: %1 | Speech worker: %2"_q
-				.arg(videoCount)
-				.arg(speechReady ? u"ready"_q : u"missing"_q),
+			u"Camera devices: %1 | Speech: built-in Telegram Dictation"_q
+				.arg(videoCount),
 			st::defaultSubsectionTitle),
 		st::settingsSendTypePadding);
 
@@ -218,12 +213,10 @@ void BeyGramHub::setupContent(
 
 	AddButtonWithIcon(
 		content,
-		tr::lng_beygram_speech_title(),
+		tr::lng_beygram_features_bg_speech(),
 		st::settingsButton
 	)->setClickedCallback([=] {
-		auto *dlg = new BeyGram::Speech::BgSpeechDialog(tdataDir, content);
-		dlg->setAttribute(Qt::WA_DeleteOnClose, true);
-		dlg->show();
+		controller->show(Box(Settings::DictationBox, controller->uiShow()));
 	});
 
 	AddButtonWithIcon(

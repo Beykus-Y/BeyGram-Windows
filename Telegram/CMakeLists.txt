@@ -395,10 +395,6 @@ PRIVATE
     beygram/network/mihomo_manager.h
     beygram/network/mihomo_profile.cpp
     beygram/network/mihomo_profile.h
-    beygram/speech/bg_speech_dialog.cpp
-    beygram/speech/bg_speech_dialog.h
-    beygram/speech/bg_speech_engine.cpp
-    beygram/speech/bg_speech_engine.h
     boxes/about_box.cpp
     boxes/about_box.h
     boxes/about_sponsored_box.cpp
