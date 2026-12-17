@@ -39,6 +39,8 @@ namespace {
 
 constexpr auto kSampleRate = 48000;
 constexpr auto kChannels = 2;
+constexpr auto kWaveBuffers = 4;
+constexpr auto kMaxCacheBytes = qint64(512) * 1024 * 1024;
 constexpr auto kPi = 3.14159265358979323846;
 constexpr std::array<double, 10> kEqFrequencies = {
 	32.0, 64.0, 125.0, 250.0, 500.0,
@@ -82,6 +84,21 @@ struct BiquadState {
 		r = static_cast<float>(outR);
 	}
 };
+
+[[nodiscard]] double ComputeFrameRmsDb(
+		const float *stereoSamples,
+		int frameCount) {
+	if (frameCount <= 0) {
+		return -96.0;
+	}
+	double sumSq = 0.0;
+	for (int i = 0; i < frameCount; ++i) {
+		const auto mono = 0.5 * (stereoSamples[i * 2] + stereoSamples[i * 2 + 1]);
+		sumSq += mono * mono;
+	}
+	const auto rms = std::sqrt(sumSq / frameCount);
+	return (rms > 1e-6) ? (20.0 * std::log10(rms)) : -96.0;
+}
 
 void UpdateSpectrumFromPcm(
 		const float *stereoSamples,
@@ -131,6 +148,36 @@ QString BeyGramAudioEngine::cacheFilePathFor(
 	return QDir(_cacheDir).filePath(hash + u".audio"_q);
 }
 
+void BeyGramAudioEngine::cancelActiveDownload() {
+	if (_activeDownload) {
+		_activeDownload->abort();
+		_activeDownload->deleteLater();
+		_activeDownload = nullptr;
+	}
+}
+
+void BeyGramAudioEngine::enforceCacheLimit() const {
+	if (_cacheDir.isEmpty()) {
+		return;
+	}
+	QDir dir(_cacheDir);
+	auto entries = dir.entryInfoList(
+		{ u"*.audio"_q },
+		QDir::Files,
+		QDir::Time | QDir::Reversed); // oldest first
+	qint64 totalBytes = 0;
+	for (const auto &fi : entries) {
+		totalBytes += fi.size();
+	}
+	for (const auto &fi : entries) {
+		if (totalBytes <= kMaxCacheBytes) {
+			break;
+		}
+		totalBytes -= fi.size();
+		QFile::remove(fi.absoluteFilePath());
+	}
+}
+
 void BeyGramAudioEngine::playSource(
 		const QString &trackId,
 		const QString &pathOrUrl,
@@ -151,11 +198,19 @@ void BeyGramAudioEngine::playSource(
 			QNetworkRequest req(parsed);
 			req.setRawHeader("User-Agent", "BeyGram-Windows/2.0");
 			auto *reply = _nam.get(req);
+			_activeDownload = reply;
 			QObject::connect(reply, &QNetworkReply::finished, this, [=] {
+				if (_activeDownload == reply) {
+					_activeDownload = nullptr;
+				}
+				const auto aborted = (reply->error() == QNetworkReply::OperationCanceledError);
 				const auto data = reply->readAll();
 				const auto ok = (reply->error() == QNetworkReply::NoError);
 				const auto err = reply->errorString();
 				reply->deleteLater();
+				if (aborted) {
+					return;
+				}
 				if (!ok || data.isEmpty()) {
 					if (_onError) {
 						_onError(err);
@@ -166,6 +221,7 @@ void BeyGramAudioEngine::playSource(
 				if (out.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
 					out.write(data);
 					out.close();
+					enforceCacheLimit();
 					startDecodeThread(cached, smartPreview);
 				}
 			});
@@ -186,6 +242,7 @@ void BeyGramAudioEngine::resume() {
 }
 
 void BeyGramAudioEngine::stop() {
+	cancelActiveDownload();
 	stopDecodeThread();
 	_playing.store(false);
 	_paused.store(false);
@@ -203,8 +260,11 @@ void BeyGramAudioEngine::setVolume(double volume01) {
 }
 
 void BeyGramAudioEngine::setEqualizer(const EqualizerSettings &eq) {
-	std::lock_guard<std::mutex> lock(_dspMutex);
-	_eq = eq;
+	{
+		std::lock_guard<std::mutex> lock(_dspMutex);
+		_eq = eq;
+	}
+	_eqGeneration.fetch_add(1);
 }
 
 void BeyGramAudioEngine::setBgMix(const BgMixSettings &mix) {
@@ -285,10 +345,16 @@ void BeyGramAudioEngine::startDecodeThread(
 			: 0;
 		_durationMs.store(durationMs);
 
-		if (smartPreview && durationMs > 45000) {
-			const auto targetSec = (durationMs * 30 / 100) / 1000;
-			av_seek_frame(fmt, -1, targetSec * AV_TIME_BASE, AVSEEK_FLAG_BACKWARD);
-			_positionMs.store(targetSec * 1000);
+		const qint64 previewStartMs = (smartPreview && durationMs > 45000)
+			? (durationMs * 30 / 100)
+			: 0;
+		if (previewStartMs > 0) {
+			av_seek_frame(
+				fmt,
+				-1,
+				(previewStartMs / 1000) * AV_TIME_BASE,
+				AVSEEK_FLAG_BACKWARD);
+			_positionMs.store(previewStartMs);
 		}
 
 		SwrContext *swr = nullptr;
@@ -306,6 +372,7 @@ void BeyGramAudioEngine::startDecodeThread(
 		swr_init(swr);
 
 #ifdef Q_OS_WIN
+		HANDLE waveEvent = ::CreateEventW(nullptr, FALSE, FALSE, nullptr);
 		HWAVEOUT hWaveOut = nullptr;
 		WAVEFORMATEX wfx{};
 		wfx.wFormatTag = WAVE_FORMAT_PCM;
@@ -314,10 +381,21 @@ void BeyGramAudioEngine::startDecodeThread(
 		wfx.wBitsPerSample = 16;
 		wfx.nBlockAlign = (wfx.nChannels * wfx.wBitsPerSample) / 8;
 		wfx.nAvgBytesPerSec = wfx.nSamplesPerSec * wfx.nBlockAlign;
-		::waveOutOpen(&hWaveOut, WAVE_MAPPER, &wfx, 0, 0, CALLBACK_NULL);
+		::waveOutOpen(
+			&hWaveOut,
+			WAVE_MAPPER,
+			&wfx,
+			reinterpret_cast<DWORD_PTR>(waveEvent),
+			0,
+			CALLBACK_EVENT);
+		std::array<WAVEHDR, kWaveBuffers> ringHeaders{};
+		std::array<std::vector<int16_t>, kWaveBuffers> ringData{};
+		int ringCursor = 0;
 #endif // Q_OS_WIN
 
 		std::array<BiquadState, 10> eqFilters;
+		uint64_t appliedEqGen = 0;
+		bool eqEnabled = false;
 		AVPacket *pkt = av_packet_alloc();
 		AVFrame *frame = av_frame_alloc();
 		bool finishedNaturally = false;
@@ -347,7 +425,7 @@ void BeyGramAudioEngine::startDecodeThread(
 				continue;
 			}
 			if (avcodec_send_packet(ctx, pkt) >= 0) {
-				while (avcodec_receive_frame(ctx, frame) >= 0) {
+				while (avcodec_receive_frame(ctx, frame) >= 0 && !_stopRequested.load()) {
 					const auto outSamples = swr_get_out_samples(swr, frame->nb_samples);
 					std::vector<float> floatPcm(static_cast<size_t>(outSamples) * kChannels);
 					uint8_t *outPtr = reinterpret_cast<uint8_t*>(floatPcm.data());
@@ -361,28 +439,54 @@ void BeyGramAudioEngine::startDecodeThread(
 						continue;
 					}
 
-					EqualizerSettings eqCopy;
+					const auto curGen = _eqGeneration.load();
 					BgMixSettings mixCopy;
 					{
 						std::lock_guard<std::mutex> lock(_dspMutex);
-						eqCopy = _eq;
 						mixCopy = _bgMix;
-					}
-					if (eqCopy.enabled) {
-						for (int b = 0; b < 10; ++b) {
-							eqFilters[b].configurePeaking(
-								kEqFrequencies[b],
-								kSampleRate,
-								eqCopy.bandsDb[b]);
+						if (curGen != appliedEqGen) {
+							eqEnabled = _eq.enabled;
+							if (eqEnabled) {
+								for (int b = 0; b < 10; ++b) {
+									eqFilters[b].configurePeaking(
+										kEqFrequencies[b],
+										kSampleRate,
+										_eq.bandsDb[b]);
+								}
+							}
+							appliedEqGen = curGen;
 						}
 					}
 
-					const auto vol = static_cast<float>(_volume.load());
+					const auto curPos = _positionMs.load();
+					const auto chunkMs = (converted * 1000) / kSampleRate;
+
+					// Equal-power fade-in/fade-out envelope for BG Mix & Smart Preview.
+					double mixGain = 1.0;
+					if (mixCopy.enabled && mixCopy.crossfadeMs > 0) {
+						if (curPos - previewStartMs < 800) {
+							const auto t = std::clamp(
+								static_cast<double>(curPos - previewStartMs) / 800.0,
+								0.0,
+								1.0);
+							mixGain = std::sin(t * (kPi * 0.5));
+						} else if (durationMs > mixCopy.crossfadeMs
+							&& curPos > durationMs - mixCopy.crossfadeMs) {
+							const auto rem = std::max<qint64>(0, durationMs - curPos);
+							const auto t = std::clamp(
+								static_cast<double>(rem) / mixCopy.crossfadeMs,
+								0.0,
+								1.0);
+							mixGain = std::sin(t * (kPi * 0.5));
+						}
+					}
+
+					const auto vol = static_cast<float>(_volume.load() * mixGain);
 					std::vector<int16_t> pcm16(static_cast<size_t>(converted) * kChannels);
 					for (int i = 0; i < converted; ++i) {
 						auto l = floatPcm[i * 2];
 						auto r = floatPcm[i * 2 + 1];
-						if (eqCopy.enabled) {
+						if (eqEnabled) {
 							for (int b = 0; b < 10; ++b) {
 								eqFilters[b].processStereo(l, r);
 							}
@@ -400,34 +504,41 @@ void BeyGramAudioEngine::startDecodeThread(
 						UpdateSpectrumFromPcm(floatPcm.data(), converted, _spectrum);
 					}
 
-					const auto chunkMs = (converted * 1000) / kSampleRate;
 					_positionMs.fetch_add(chunkMs);
 
-					// BG Mix Smart Preview 30s window cutoff with smooth fade-out.
-					if (smartPreview && _positionMs.load() > (durationMs * 30 / 100) + 30000) {
+					// BG Mix Smart Preview 30s chorus window cutoff.
+					if (smartPreview && _positionMs.load() > previewStartMs + 30000) {
 						finishedNaturally = true;
 						_stopRequested.store(true);
 					}
-					// BG Mix trailing silence skip near track end.
+					// BG Mix trailing silence skip near track end using real dB RMS.
 					if (mixCopy.enabled && mixCopy.trimSilence
-						&& durationMs > 5000
+						&& durationMs > 6000
 						&& _positionMs.load() > durationMs - mixCopy.crossfadeMs) {
-						// Signal smooth transition to next queued track.
-						finishedNaturally = true;
-						_stopRequested.store(true);
+						const auto rmsDb = ComputeFrameRmsDb(floatPcm.data(), converted);
+						if (rmsDb < mixCopy.silenceThresholdDb) {
+							finishedNaturally = true;
+							_stopRequested.store(true);
+						}
 					}
 
 #ifdef Q_OS_WIN
 					if (hWaveOut && !pcm16.empty()) {
-						WAVEHDR hdr{};
-						hdr.lpData = reinterpret_cast<LPSTR>(pcm16.data());
-						hdr.dwBufferLength = static_cast<DWORD>(pcm16.size() * sizeof(int16_t));
+						auto &hdr = ringHeaders[ringCursor];
+						if (hdr.dwFlags & WHDR_PREPARED) {
+							while ((hdr.dwFlags & WHDR_DONE) == 0 && !_stopRequested.load()) {
+								::WaitForSingleObject(waveEvent, 15);
+							}
+							::waveOutUnprepareHeader(hWaveOut, &hdr, sizeof(hdr));
+						}
+						ringData[ringCursor] = std::move(pcm16);
+						hdr = {};
+						hdr.lpData = reinterpret_cast<LPSTR>(ringData[ringCursor].data());
+						hdr.dwBufferLength = static_cast<DWORD>(
+							ringData[ringCursor].size() * sizeof(int16_t));
 						::waveOutPrepareHeader(hWaveOut, &hdr, sizeof(hdr));
 						::waveOutWrite(hWaveOut, &hdr, sizeof(hdr));
-						while ((hdr.dwFlags & WHDR_DONE) == 0 && !_stopRequested.load()) {
-							std::this_thread::sleep_for(std::chrono::milliseconds(4));
-						}
-						::waveOutUnprepareHeader(hWaveOut, &hdr, sizeof(hdr));
+						ringCursor = (ringCursor + 1) % kWaveBuffers;
 					}
 #endif // Q_OS_WIN
 				}
@@ -438,7 +549,15 @@ void BeyGramAudioEngine::startDecodeThread(
 #ifdef Q_OS_WIN
 		if (hWaveOut) {
 			::waveOutReset(hWaveOut);
+			for (auto &hdr : ringHeaders) {
+				if (hdr.dwFlags & WHDR_PREPARED) {
+					::waveOutUnprepareHeader(hWaveOut, &hdr, sizeof(hdr));
+				}
+			}
 			::waveOutClose(hWaveOut);
+		}
+		if (waveEvent) {
+			::CloseHandle(waveEvent);
 		}
 #endif // Q_OS_WIN
 		av_frame_free(&frame);

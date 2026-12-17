@@ -12,6 +12,9 @@ https://github.com/Beykus-Y/BeyGram-Windows/blob/DEV/LEGAL
 #include <QtCore/QString>
 
 #include <functional>
+#include <memory>
+
+class QWidget;
 
 namespace BeyGram::Music {
 
@@ -19,6 +22,7 @@ struct SmtcMetadata {
 	QString title;
 	QString artist;
 	QString album;
+	QString artworkUrl;
 	bool playing = false;
 	qint64 durationMs = 0;
 	qint64 positionMs = 0;
@@ -31,6 +35,9 @@ public:
 	explicit SmtcBridge(QObject *parent = nullptr);
 	~SmtcBridge() override;
 
+	// Attaches Windows WinRT SystemMediaTransportControls to a real top-level
+	// window HWND and installs global WM_APPCOMMAND media key fallback.
+	void attachWindow(QWidget *window);
 	void installGlobalMediaKeys();
 	void uninstallGlobalMediaKeys();
 
@@ -49,6 +56,8 @@ public:
 		qintptr *result) override;
 
 private:
+	struct Impl;
+	std::unique_ptr<Impl> _impl;
 	bool _installed = false;
 	SmtcMetadata _lastMeta;
 	std::function<void()> _onPlayPause;

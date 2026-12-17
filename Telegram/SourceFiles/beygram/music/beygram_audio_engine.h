@@ -10,6 +10,7 @@ https://github.com/Beykus-Y/BeyGram-Windows/blob/DEV/LEGAL
 #include "beygram/music/beygram_music_model.h"
 
 #include <QtCore/QObject>
+#include <QtCore/QPointer>
 #include <QtCore/QString>
 #include <QtNetwork/QNetworkAccessManager>
 
@@ -18,6 +19,8 @@ https://github.com/Beykus-Y/BeyGram-Windows/blob/DEV/LEGAL
 #include <functional>
 #include <mutex>
 #include <thread>
+
+class QNetworkReply;
 
 namespace BeyGram::Music {
 
@@ -29,7 +32,7 @@ public:
 	void setCacheDir(const QString &cacheDir);
 
 	// Loads a local file path or streams/caches an HTTP(S) audio URL,
-	// optionally jumping to the Smart Preview chorus window (30%..30%+30s).
+	// cancelling any previous in-flight download.
 	void playSource(
 		const QString &trackId,
 		const QString &pathOrUrl,
@@ -56,12 +59,15 @@ public:
 private:
 	void startDecodeThread(const QString &localPath, bool smartPreview);
 	void stopDecodeThread();
+	void cancelActiveDownload();
+	void enforceCacheLimit() const;
 	[[nodiscard]] QString cacheFilePathFor(
 		const QString &trackId,
 		const QString &url) const;
 
 	QString _cacheDir;
 	QNetworkAccessManager _nam;
+	QPointer<QNetworkReply> _activeDownload;
 
 	std::atomic<bool> _playing{ false };
 	std::atomic<bool> _paused{ false };
@@ -70,6 +76,7 @@ private:
 	std::atomic<qint64> _positionMs{ 0 };
 	std::atomic<qint64> _durationMs{ 0 };
 	std::atomic<double> _volume{ 0.85 };
+	std::atomic<uint64_t> _eqGeneration{ 1 };
 
 	mutable std::mutex _dspMutex;
 	EqualizerSettings _eq;
