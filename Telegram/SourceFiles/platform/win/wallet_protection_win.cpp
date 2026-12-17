@@ -216,48 +216,11 @@ TryRequestCreateOwned(
 	return std::nullopt;
 }
 
-template <typename Cred = KeyCredential>
-[[nodiscard]] std::optional<IAsyncOperation<KeyCredentialOperationResult>>
-TryRequestSignOwned(
-		const Cred &credential,
-		const IBuffer &data,
-		const WindowId &owner) {
-	if constexpr (requires(const Cred &c, const WindowId &w, const IBuffer &d) {
-		c.template try_as<winrt::Windows::Security::Credentials::IKeyCredentialWithWindow>();
-	}) {
-		if (const auto owned = credential.template try_as<
-				winrt::Windows::Security::Credentials::IKeyCredentialWithWindow>()) {
-			return base::WinRT::Try([&] {
-				return owned.RequestSignForWindowAsync(owner, data);
-			});
-		}
-	}
-	return std::nullopt;
-}
-
-[[nodiscard]] IAsyncOperation<KeyCredentialRetrievalResult> RequestCreate(
-		const winrt::hstring &name,
-		const std::optional<WindowId> &owner) {
-	const auto option = KeyCredentialCreationOption::ReplaceExisting;
-	if (owner) {
-		if (auto owned = TryRequestCreateOwned(name, *owner, option)) {
-			return std::move(*owned);
-		}
-	}
-	auto result = KeyCredentialManager::RequestCreateAsync(name, option);
-	FocusUnownedPrompt();
-	return result;
-}
-
 [[nodiscard]] IAsyncOperation<KeyCredentialOperationResult> RequestSign(
 		const KeyCredential &credential,
 		const IBuffer &data,
 		const std::optional<WindowId> &owner) {
-	if (owner) {
-		if (auto request = TryRequestSignOwned(credential, data, *owner)) {
-			return std::move(*request);
-		}
-	}
+	Q_UNUSED(owner);
 	auto result = credential.RequestSignAsync(data);
 	FocusUnownedPrompt();
 	return result;
