@@ -8,6 +8,7 @@ https://github.com/Beykus-Y/BeyGram-Windows/blob/DEV/LEGAL
 #pragma once
 
 #include <QtWidgets/QWidget>
+#include <rpl/lifetime.h>
 
 #include <functional>
 
@@ -33,6 +34,8 @@ public:
 		std::function<void()> onExpand);
 	void refresh();
 
+	[[nodiscard]] rpl::lifetime &lifetime() { return _lifetime; }
+
 protected:
 	void paintEvent(QPaintEvent *event) override;
 
@@ -45,6 +48,7 @@ private:
 	std::function<void()> _onTogglePlay;
 	std::function<void()> _onNext;
 	std::function<void()> _onExpand;
+	rpl::lifetime _lifetime;
 
 };
 
