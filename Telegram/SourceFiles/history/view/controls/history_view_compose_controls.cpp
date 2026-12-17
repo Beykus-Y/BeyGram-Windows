@@ -22,7 +22,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/timer_rpl.h"
 #include "base/unixtime.h"
 #include "base/weak_ptr.h"
+#include "beygram/camera/bg_camera_dialog.h"
 #include "boxes/compose_ai_box.h"
+#include "core/application.h"
 #include "ui/beygram/beygram_design_system.h"
 #include "ui/beygram/beygram_glass.h"
 #include "boxes/edit_caption_box.h"
@@ -6053,6 +6055,15 @@ void ComposeControls::updateAttachBotsMenu() {
 	if (!_attachBotsMenu) {
 		return;
 	}
+	_attachBotsMenu->addAction(
+		tr::lng_beygram_camera_title(tr::now),
+		crl::guard(_wrap.get(), [=] {
+			auto *dlg = new BeyGram::Camera::BgCameraDialog(
+				cWorkingDir() + u"tdata/video_notes"_q,
+				_panelsParent);
+			dlg->setAttribute(Qt::WA_DeleteOnClose, true);
+			dlg->show();
+		}));
 	_attachBotsMenu->setOrigin(
 		Ui::PanelAnimation::Origin::BottomLeft);
 	if (!ChatHelpers::ShowPanelOnClick()) {

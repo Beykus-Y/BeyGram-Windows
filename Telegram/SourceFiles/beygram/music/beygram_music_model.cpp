@@ -93,6 +93,8 @@ void BeyGramMusicModel::loadState() {
 		_bgMix.enabled = mix.value(u"enabled"_q).toBool(true);
 		_bgMix.crossfadeMs = std::clamp(mix.value(u"crossfade_ms"_q).toInt(4500), 0, 12000);
 		_bgMix.trimSilence = mix.value(u"trim_silence"_q).toBool(true);
+		_bgMix.duckOnVoiceOrVideoCapture = mix.value(u"duck_on_capture"_q).toBool(false);
+		_bgMix.duckFactor = std::clamp(mix.value(u"duck_factor"_q).toDouble(0.35), 0.1, 1.0);
 	}
 
 	const auto eq = obj.value(u"equalizer"_q).toObject();
@@ -139,6 +141,8 @@ void BeyGramMusicModel::saveState() const {
 	mix.insert(u"enabled"_q, _bgMix.enabled);
 	mix.insert(u"crossfade_ms"_q, _bgMix.crossfadeMs);
 	mix.insert(u"trim_silence"_q, _bgMix.trimSilence);
+	mix.insert(u"duck_on_capture"_q, _bgMix.duckOnVoiceOrVideoCapture);
+	mix.insert(u"duck_factor"_q, _bgMix.duckFactor);
 	obj.insert(u"bg_mix"_q, mix);
 
 	QJsonObject eq;

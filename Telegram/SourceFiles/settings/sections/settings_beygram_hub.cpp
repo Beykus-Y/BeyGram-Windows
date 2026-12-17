@@ -12,6 +12,7 @@ https://github.com/Beykus-Y/BeyGram-Windows/blob/DEV/LEGAL
 #include "beygram/features/beygram_diagnostics.h"
 #include "beygram/features/beygram_stealth.h"
 #include "beygram/features/beygram_triggers.h"
+#include "beygram/music/beygram_music_service.h"
 #include "core/application.h"
 #include "lang/lang_keys.h"
 #include "settings/sections/settings_beygram_appearance.h"
@@ -184,6 +185,17 @@ void BeyGramHub::setupContent(
 		tr::lng_beygram_features_bg_camera2(tr::now),
 		policy->experimentalBgCamera2,
 		[=](bool v) { policy->experimentalBgCamera2 = v; });
+
+	addToggle(
+		tr::lng_beygram_features_duck_music(tr::now),
+		BeyGram::Music::BeyGramMusicService::Instance().model().bgMix().duckOnVoiceOrVideoCapture,
+		[=](bool v) {
+			auto &model = BeyGram::Music::BeyGramMusicService::Instance().model();
+			auto mix = model.bgMix();
+			mix.duckOnVoiceOrVideoCapture = v;
+			model.setBgMix(mix);
+			BeyGram::Music::BeyGramMusicService::Instance().audio().setBgMix(mix);
+		});
 
 	const auto videoCount = BeyGram::Camera::BgCameraManager::Instance()
 		.enumerateVideoDevices()

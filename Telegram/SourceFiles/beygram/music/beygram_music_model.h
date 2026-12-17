@@ -57,6 +57,8 @@ struct BgMixSettings {
 	int crossfadeMs = 4500;
 	bool trimSilence = true;
 	double silenceThresholdDb = -48.0;
+	bool duckOnVoiceOrVideoCapture = false;
+	double duckFactor = 0.35;
 };
 
 struct EqualizerSettings {

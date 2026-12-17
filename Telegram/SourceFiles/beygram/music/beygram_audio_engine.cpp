@@ -85,6 +85,98 @@ struct BiquadState {
 	}
 };
 
+struct FfmpegDeck {
+	AVFormatContext *fmt = nullptr;
+	AVCodecContext *ctx = nullptr;
+	SwrContext *swr = nullptr;
+	AVPacket *pkt = nullptr;
+	AVFrame *frame = nullptr;
+	int streamIdx = -1;
+	qint64 durationMs = 0;
+
+	bool open(const QString &localPath) {
+		close();
+		const auto utf8 = localPath.toUtf8();
+		if (avformat_open_input(&fmt, utf8.constData(), nullptr, nullptr) < 0) {
+			return false;
+		}
+		if (avformat_find_stream_info(fmt, nullptr) < 0) {
+			close();
+			return false;
+		}
+		const AVCodec *codec = nullptr;
+		streamIdx = av_find_best_stream(fmt, AVMEDIA_TYPE_AUDIO, -1, -1, &codec, 0);
+		if (streamIdx < 0 || !codec) {
+			close();
+			return false;
+		}
+		ctx = avcodec_alloc_context3(codec);
+		avcodec_parameters_to_context(ctx, fmt->streams[streamIdx]->codecpar);
+		if (avcodec_open2(ctx, codec, nullptr) < 0) {
+			close();
+			return false;
+		}
+		durationMs = (fmt->duration > 0)
+			? (fmt->duration * 1000 / AV_TIME_BASE)
+			: 0;
+		AVChannelLayout outLayout = AV_CHANNEL_LAYOUT_STEREO;
+		swr_alloc_set_opts2(
+			&swr,
+			&outLayout,
+			AV_SAMPLE_FMT_FLT,
+			kSampleRate,
+			&ctx->ch_layout,
+			ctx->sample_fmt,
+			ctx->sample_rate,
+			0,
+			nullptr);
+		swr_init(swr);
+		pkt = av_packet_alloc();
+		frame = av_frame_alloc();
+		return true;
+	}
+
+	bool readNextFloatChunk(std::vector<float> &outPcm, int &outFrames) {
+		outFrames = 0;
+		while (av_read_frame(fmt, pkt) >= 0) {
+			if (pkt->stream_index != streamIdx) {
+				av_packet_unref(pkt);
+				continue;
+			}
+			const auto sent = avcodec_send_packet(ctx, pkt);
+			av_packet_unref(pkt);
+			if (sent < 0) {
+				continue;
+			}
+			if (avcodec_receive_frame(ctx, frame) >= 0) {
+				const auto maxOut = swr_get_out_samples(swr, frame->nb_samples);
+				outPcm.resize(static_cast<size_t>(maxOut) * kChannels);
+				uint8_t *outPtr = reinterpret_cast<uint8_t*>(outPcm.data());
+				outFrames = swr_convert(
+					swr,
+					&outPtr,
+					maxOut,
+					const_cast<const uint8_t**>(frame->extended_data),
+					frame->nb_samples);
+				if (outFrames > 0) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	void close() {
+		if (frame) av_frame_free(&frame);
+		if (pkt) av_packet_free(&pkt);
+		if (swr) swr_free(&swr);
+		if (ctx) avcodec_free_context(&ctx);
+		if (fmt) avformat_close_input(&fmt);
+		streamIdx = -1;
+		durationMs = 0;
+	}
+};
+
 [[nodiscard]] double ComputeFrameRmsDb(
 		const float *stereoSamples,
 		int frameCount) {
@@ -425,6 +517,11 @@ void BeyGramAudioEngine::startDecodeThread(
 		std::array<BiquadState, 10> eqFilters;
 		uint64_t appliedEqGen = 0;
 		bool eqEnabled = false;
+		FfmpegDeck deckB;
+		bool deckBActive = false;
+		int deckBCrossfadeMs = 0;
+		qint64 deckBElapsedMs = 0;
+		std::vector<float> deckBPcm;
 		AVPacket *pkt = av_packet_alloc();
 		AVFrame *frame = av_frame_alloc();
 		bool finishedNaturally = false;
@@ -489,6 +586,46 @@ void BeyGramAudioEngine::startDecodeThread(
 
 					const auto curPos = _positionMs.load();
 					const auto chunkMs = (converted * 1000) / kSampleRate;
+
+					// Check for incoming Deck B crossfade request (true Dual-Deck BG Mix).
+					if (!deckBActive) {
+						QString incomingPath;
+						int incomingMs = 0;
+						{
+							std::lock_guard<std::mutex> lock(_crossfadeMutex);
+							if (!_incomingDeckPath.isEmpty()) {
+								incomingPath = std::move(_incomingDeckPath);
+								incomingMs = _incomingCrossfadeMs;
+								_incomingDeckPath.clear();
+							}
+						}
+						if (!incomingPath.isEmpty() && deckB.open(incomingPath)) {
+							deckBActive = true;
+							deckBCrossfadeMs = std::max(500, incomingMs);
+							deckBElapsedMs = 0;
+						}
+					}
+
+					if (deckBActive) {
+						int bFrames = 0;
+						if (deckB.readNextFloatChunk(deckBPcm, bFrames) && bFrames > 0) {
+							const auto t = std::clamp(
+								static_cast<double>(deckBElapsedMs) / deckBCrossfadeMs,
+								0.0,
+								1.0);
+							const auto gainA = static_cast<float>(std::cos(t * (kPi * 0.5)));
+							const auto gainB = static_cast<float>(std::sin(t * (kPi * 0.5)));
+							const auto mixFrames = std::min(converted, bFrames);
+							for (int i = 0; i < mixFrames; ++i) {
+								floatPcm[i * 2] = floatPcm[i * 2] * gainA + deckBPcm[i * 2] * gainB;
+								floatPcm[i * 2 + 1] = floatPcm[i * 2 + 1] * gainA + deckBPcm[i * 2 + 1] * gainB;
+							}
+							deckBElapsedMs += chunkMs;
+						} else {
+							deckB.close();
+							deckBActive = false;
+						}
+					}
 
 					// Equal-power fade-in/fade-out envelope for BG Mix & Smart Preview.
 					double mixGain = 1.0;
@@ -590,6 +727,7 @@ void BeyGramAudioEngine::startDecodeThread(
 			::CloseHandle(waveEvent);
 		}
 #endif // Q_OS_WIN
+		deckB.close();
 		av_frame_free(&frame);
 		av_packet_free(&pkt);
 		swr_free(&swr);

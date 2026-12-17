@@ -9830,5 +9830,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_beygram_camera_send" = "Send";
 "lng_beygram_camera_no_devices" = "No camera devices detected";
 "lng_beygram_camera_preview_ready" = "Recording ready for preview";
+"lng_beygram_features_duck_music" = "Duck music volume during video/voice capture";
 
 // Keys finished

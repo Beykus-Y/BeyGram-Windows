@@ -148,8 +148,12 @@ bool BgCameraManager::startVideoNoteCapture(
 	if (isCapturing() || config.videoDeviceName.isEmpty()) {
 		return false;
 	}
-	// Smoothly duck music during capture instead of stopping/pausing (#1376).
-	BeyGram::Music::BeyGramMusicService::Instance().audio().setDuckingFactor(0.35);
+	// Configurable music ducking (#1376): off by default so music never stops.
+	const auto &mix = BeyGram::Music::BeyGramMusicService::Instance().model().bgMix();
+	if (mix.duckOnVoiceOrVideoCapture) {
+		BeyGram::Music::BeyGramMusicService::Instance().audio().setDuckingFactor(
+			mix.duckFactor);
+	}
 	_activeOutputPath = outputMp4Path;
 	_onFinished = std::move(onFinished);
 
