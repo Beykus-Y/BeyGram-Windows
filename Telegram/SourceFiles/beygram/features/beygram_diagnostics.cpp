@@ -7,11 +7,15 @@ https://github.com/Beykus-Y/BeyGram-Windows/blob/DEV/LEGAL
 */
 #include "beygram/features/beygram_diagnostics.h"
 
+#include "beygram/camera/bg_camera_manager.h"
 #include "beygram/features/beygram_stealth.h"
 #include "beygram/features/beygram_triggers.h"
+#include "beygram/music/beygram_music_service.h"
+#include "beygram/speech/bg_speech_engine.h"
 #include "core/beygram.h"
 #include "core/beygram_config.h"
 #include "ui/beygram/beygram_design_system.h"
+#include "ui/power_saving.h"
 
 #include <QtCore/QDateTime>
 #include <QtCore/QRegularExpression>
@@ -58,6 +62,16 @@ QString BuildSanitizedDiagnosticsReport(const QStringList &networkLogs) {
 		.arg(stealth.experimentalBgSpeech ? u"yes"_q : u"no"_q)
 		.arg(stealth.experimentalBgCamera2 ? u"yes"_q : u"no"_q));
 	lines.push_back(u"Trigger Words Rules: %1"_q.arg(triggers.size()));
+	const auto &musicModel = BeyGram::Music::BeyGramMusicService::Instance().model();
+	lines.push_back(u"Music Service: queue=%1, playing=%2, eq=%3, bg_mix=%4"_q
+		.arg(musicModel.queue().size())
+		.arg(musicModel.isPlaying() ? u"yes"_q : u"no"_q)
+		.arg(musicModel.equalizer().enabled ? u"on"_q : u"off"_q)
+		.arg(musicModel.bgMix().enabled ? u"on"_q : u"off"_q));
+	lines.push_back(u"BG Camera 2 Video Devices: %1 | BG Speech Worker: %2 | PowerSaving(ChatEffects): %3"_q
+		.arg(BeyGram::Camera::BgCameraManager::Instance().enumerateVideoDevices().size())
+		.arg(BeyGram::Speech::BgSpeechEngine::Instance().isWorkerAvailable() ? u"ready"_q : u"missing"_q)
+		.arg(PowerSaving::On(PowerSaving::kChatEffects) ? u"on"_q : u"off"_q));
 
 	if (!networkLogs.isEmpty()) {
 		lines.push_back(u"--- Sanitized Network Events ---"_q);

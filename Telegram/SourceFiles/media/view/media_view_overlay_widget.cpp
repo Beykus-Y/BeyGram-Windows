@@ -28,6 +28,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/sticker_creator_box.h"
 #include "calls/calls_instance.h"
 #include "core/application.h"
+#include "ui/beygram/beygram_design_system.h"
+#include "ui/beygram/beygram_glass.h"
 #include "core/click_handler_types.h"
 #include "core/crash_reports.h"
 #include "core/file_utilities.h"
@@ -7633,6 +7635,26 @@ void OverlayWidget::paintFooterContent(
 		QRect outer,
 		QRect clip,
 		float64 opacity) {
+	const auto &dp = Ui::BeyGram::CurrentDesignProfile();
+	if (dp.style == Ui::BeyGram::DesignStyle::LiquidGlass
+		|| dp.style == Ui::BeyGram::DesignStyle::Signature) {
+		auto colors = Ui::BeyGram::TokensFor(
+			Ui::BeyGram::ThemePreset::Warm,
+			Ui::BeyGram::ThemeMode::Dark,
+			true);
+		colors.surface = st::mediaviewControlBg->c;
+		const auto tokens = Ui::BeyGram::ResolveDesignTokens(dp, colors, true);
+		p.save();
+		p.setOpacity(opacity);
+		Ui::BeyGram::PaintGlassSurface(
+			p,
+			outer,
+			tokens.cardRadius,
+			tokens,
+			colors,
+			true);
+		p.restore();
+	}
 	p.setPen(st::mediaviewControlFg);
 	p.setFont(st::mediaviewThickFont);
 

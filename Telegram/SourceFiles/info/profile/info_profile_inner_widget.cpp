@@ -9,7 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_peer_photo.h"
 #include "apiwrap.h"
-#include "beygram/music/beygram_music_player_widget.h"
+#include "beygram/music/beygram_music_service.h"
 #include "core/application.h"
 #include "data/data_changes.h"
 #include "data/data_channel.h"
@@ -519,6 +519,13 @@ base::weak_qptr<Ui::RpWidget> InnerWidget::createPinnedToTop(
 				? SavedChatsCountStatus(&_peer->session())
 				: rpl::producer<TextWithEntities>()),
 			.showSavedMusic = [controller = _controller, shown] {
+				const auto &pm = BeyGram::Music::BeyGramMusicService::Instance()
+					.model()
+					.profileMusic();
+				if (shown->isSelf() && !pm.trackId.isEmpty()) {
+					BeyGram::Music::BeyGramMusicService::Instance().playProfileMusic(pm);
+					return;
+				}
 				controller->showSection(Info::Saved::MakeMusic(shown));
 			},
 		});

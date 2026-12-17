@@ -7,6 +7,8 @@ https://github.com/Beykus-Y/BeyGram-Windows/blob/DEV/LEGAL
 */
 #include "ui/beygram/beygram_gl_backdrop.h"
 
+#include "ui/power_saving.h"
+
 #include <QtGui/QOpenGLShaderProgram>
 #include <QtGui/QPainter>
 
@@ -89,6 +91,10 @@ void BeyGramGlBackdrop::setMotionPreset(MotionPreset preset) {
 }
 
 void BeyGramGlBackdrop::updateTimerRate() {
+	if (PowerSaving::On(PowerSaving::kChatEffects)) {
+		_tick.stop();
+		return;
+	}
 	switch (_motion) {
 	case MotionPreset::Full:
 		_tick.start(16);
