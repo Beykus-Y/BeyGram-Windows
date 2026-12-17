@@ -12,12 +12,18 @@ NEW_SOURCE_FILES = [
     "core/beygram_config.cpp",
     "ui/beygram/beygram_ambient_shader.h",
     "ui/beygram/beygram_ambient_shader.cpp",
+    "ui/beygram/beygram_chat_appearance.h",
+    "ui/beygram/beygram_chat_appearance.cpp",
     "ui/beygram/beygram_design_system.h",
     "ui/beygram/beygram_design_system.cpp",
+    "ui/beygram/beygram_gl_backdrop.h",
+    "ui/beygram/beygram_gl_backdrop.cpp",
     "ui/beygram/beygram_glass.h",
     "ui/beygram/beygram_glass.cpp",
     "beygram/music/beygram_audio_engine.h",
     "beygram/music/beygram_audio_engine.cpp",
+    "beygram/music/beygram_mini_player.h",
+    "beygram/music/beygram_mini_player.cpp",
     "beygram/music/yandex_music_types.h",
     "beygram/music/yandex_music_client.h",
     "beygram/music/yandex_music_client.cpp",
@@ -39,6 +45,10 @@ NEW_SOURCE_FILES = [
     "beygram/features/beygram_triggers.cpp",
     "beygram/features/beygram_diagnostics.h",
     "beygram/features/beygram_diagnostics.cpp",
+    "beygram/camera/bg_camera_manager.h",
+    "beygram/camera/bg_camera_manager.cpp",
+    "beygram/speech/bg_speech_engine.h",
+    "beygram/speech/bg_speech_engine.cpp",
     "settings/sections/settings_beygram_appearance.h",
     "settings/sections/settings_beygram_appearance.cpp",
     "settings/sections/settings_beygram_network.h",
@@ -93,10 +103,26 @@ class BeyGram20ParityTest(unittest.TestCase):
             ("api/api_send_progress.cpp", "shouldSuppressAction("),
             ("data/data_histories.cpp", "shouldSuppressReadReceipt("),
             ("window/notifications_manager.cpp", "TriggerWordsEngine::Instance()"),
+            ("ui/chat/chat_style_radius.cpp", "BeyGram::CurrentDesignProfile()"),
+            ("intro/intro_widget.cpp", "PaintAmbientBackdrop("),
+            ("beygram/music/beygram_music_player_widget.cpp", "BeyGramGlBackdrop"),
         ]
         for rel, marker in wiring_checks:
             text = (SOURCE_ROOT / rel).read_text(encoding="utf-8")
             self.assertIn(marker, text, f"Expected wiring marker '{marker}' missing in {rel}")
+
+    def test_no_known_invalid_symbols(self) -> None:
+        forbidden = (
+            "Ui::AddButtonWithIcon",
+            "st::menuIconProxy",
+            "st::settingsCheck,",
+            "st::settingsCheckPadding",
+            "st::settingsSubsectionTitle",
+        )
+        for rel in NEW_SOURCE_FILES:
+            text = (SOURCE_ROOT / rel).read_text(encoding="utf-8")
+            for sym in forbidden:
+                self.assertNotIn(sym, text, f"Invalid symbol '{sym}' found in {rel}")
 
     def test_docs_present(self) -> None:
         for doc in (

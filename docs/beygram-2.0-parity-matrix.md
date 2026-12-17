@@ -19,9 +19,10 @@ Status legend:
 | Custom Colours & WCAG Contrast Guard | `AppearanceCustomColorsScreen.kt`, `ThemeOverrides.kt` | **Implemented** | `ui/beygram/beygram_appearance.{h,cpp}`, `tdata/beygram-appearance.json` |
 | Design System v2 (5 Styles: Default, M2, M3, LiquidGlass, Signature) | `docs/design-system-v2.md` | **Implemented (Wired)** | `ui/beygram/beygram_design_system.{h,cpp}`, `window/main_window.cpp` |
 | Glass Quality / Density / Bubble Shape / Motion Presets | `AppearanceConfig.kt` | **Implemented (Wired)** | `settings_beygram_appearance.{h,cpp}` linked from `settings_main.cpp` |
-| Liquid Glass, DWM Mica/Acrylic & GLSL Ambient Shader | `docs/liquid-glass.md` | **Implemented (Core + Chrome)** | `ui/beygram/beygram_glass.{h,cpp}`, `beygram_ambient_shader.{h,cpp}` |
-| Main Screen, Chat List, TopBar, Composer Redesign | `ChatsScreen`, `ChatScreen` | **Partial (Wired)** | `dialogs_layout.cpp`, `history_view_top_bar_widget.cpp`, `history_view_compose_controls.cpp` (full chat-bubble/profile/stories/media-viewer redesign ongoing) |
-| Profiles, Media Viewer, Stories, Context Menus, Auth/Network Screens | `ProfileScreen`, `MediaViewer` | **Needs Redesign** | Upstream `Info::Saved::MakeMusic` present; full visual overhaul pending |
+| Liquid Glass, DWM Mica/Acrylic & GLSL Ambient Shader | `docs/liquid-glass.md` | **Implemented (Active GLSL)** | `ui/beygram/beygram_glass.{h,cpp}`, `beygram_ambient_shader.{h,cpp}`, `beygram_gl_backdrop.{h,cpp}` |
+| Main Screen, Chat List, Bubbles, TopBar, Composer, Intro | `ChatsScreen`, `ChatScreen` | **Implemented (Core Chrome)** | `dialogs_layout.cpp`, `chat_style_radius.cpp`, `history_view_top_bar_widget.cpp`, `history_view_compose_controls.cpp`, `intro_widget.cpp` |
+| Per-Chat Appearance & Live Chat Preview | `AppearanceChatScreen` | **Implemented** | `ui/beygram/beygram_chat_appearance.{h,cpp}`, `settings_beygram_appearance.cpp` |
+| Profiles, Media Viewer, Stories, Context Menus | `ProfileScreen`, `MediaViewer` | **Partial (Platform Adapted)** | Upstream `Info::Saved::MakeMusic` + Design System v2 palette tokens; deeper custom media-viewer/stories chrome pending |
 
 ## 2. BeyGram Network (Built-in Proxy Core)
 
@@ -55,7 +56,7 @@ Status legend:
 | Trigger Words (Substring & Regex Highlight Rules) | `docs/trigger-words.md` | **Implemented (Engine)** | `beygram/features/beygram_triggers.{h,cpp}` |
 | Sanitized Diagnostic Reports | `diagnostics/` | **Implemented** | `beygram/features/beygram_diagnostics.{h,cpp}` |
 | Unified BeyGram Settings Hub | `BeyGramSettingsScreen` | **Implemented** | `settings/sections/settings_beygram_hub.{h,cpp}` |
-| BG Speech (Desktop Dictation) | `docs/bg-speech-feasibility.md` | **Platform Adaptation** | Exposed as experimental toggle; Windows Speech/Whisper worker planned |
-| BG Camera 2 (Webcam Filters/Framing) | `docs/bg-camera-2-baseline.md` | **Platform Adaptation** | Exposed as experimental toggle; desktop `tg_owt` pipeline integration planned |
+| BG Speech (Desktop Dictation & Transcription) | `docs/bg-speech-feasibility.md` | **Implemented (Local Worker)** | `beygram/speech/bg_speech_engine.{h,cpp}` (async TinyASR/Whisper worker) |
+| BG Camera 2 (Webcam DirectShow + HW H.264 Video Notes) | `docs/bg-camera-2-baseline.md` | **Implemented (Desktop Capture)** | `beygram/camera/bg_camera_manager.{h,cpp}` (DirectShow + NVENC/AMF/QSV/x264 + #1376 coexistence) |
 | Signed GitHub OTA Client | `beygram/ota/README.md` | **Partial** | Existing signed OTA client; disabled in manual builds until DEV trust pin |
 | Premium Emoji, Stickers/GIFs, Reactions, Stories, Quote, Media Editor | Upstream Telegram | **Implemented (Upstream)** | Inherited from Telegram Desktop 7.5.3; visual polish under Design System v2 ongoing |
