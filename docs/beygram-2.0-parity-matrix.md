@@ -1,62 +1,31 @@
-# BeyGram Windows 2.0 — Android Parity Matrix
+# BeyGram Windows 2.0 — 7-State Audit & Android Parity Matrix
 
 Reference baseline:
 - **Android**: `Beykus-Y/BeyGram` (`DEV` branch)
-- **Windows**: `Beykus-Y/BeyGram-Windows` (`feature/beygram-2.0-parity` from `main`, base Telegram Desktop `7.5.3` / BeyGram `0.0.1.0`)
+- **Windows**: `Beykus-Y/BeyGram-Windows` (`feature/beygram-2.0-parity` vs `main`)
 
-Status legend:
-- **Implemented**: Feature-complete and wired on Windows.
-- **Partial**: Core logic or first slice present; needs deeper integration or remaining sub-features.
-- **Missing**: Not yet implemented on Windows.
-- **Needs Redesign**: Present as stock Telegram Desktop UI; requires BeyGram 2.0 visual/UX overhaul.
-- **Platform Adaptation**: Adapted intentionally for Windows desktop ergonomics (mouse, keyboard, DPI, multi-window, SMTC, DPAPI, Job Objects).
+## Honest 7-State Audit (vs `main`)
 
-## 1. Visual Identity & Design System v2
+Legend: **Yes** = verified in source; **Partial** = core/chrome present, deeper UX screens pending; **No** = not yet done; **Pending** = blocked by active gaming constraint (full C++/CMake compile prohibited).
 
-| Feature | Android Reference | Windows Status | Notes / Target Module |
-| --- | --- | --- | --- |
-| Warm / Graphite / AMOLED Palettes | `Color.kt`, `ThemePresets.kt` | **Implemented** | `ui/beygram/beygram_theme.{h,cpp}`, `beygram/theme/generate_theme.py` |
-| Custom Colours & WCAG Contrast Guard | `AppearanceCustomColorsScreen.kt`, `ThemeOverrides.kt` | **Implemented** | `ui/beygram/beygram_appearance.{h,cpp}`, `tdata/beygram-appearance.json` |
-| Design System v2 (5 Styles: Default, M2, M3, LiquidGlass, Signature) | `docs/design-system-v2.md` | **Implemented (Wired)** | `ui/beygram/beygram_design_system.{h,cpp}`, `window/main_window.cpp` |
-| Glass Quality / Density / Bubble Shape / Motion Presets | `AppearanceConfig.kt` | **Implemented (Wired)** | `settings_beygram_appearance.{h,cpp}` linked from `settings_main.cpp` |
-| Liquid Glass, DWM Mica/Acrylic & GLSL Ambient Shader | `docs/liquid-glass.md` | **Implemented (Active GLSL)** | `ui/beygram/beygram_glass.{h,cpp}`, `beygram_ambient_shader.{h,cpp}`, `beygram_gl_backdrop.{h,cpp}` |
-| Main Screen, Chat List, Bubbles, TopBar, Composer, Intro | `ChatsScreen`, `ChatScreen` | **Implemented (Core Chrome)** | `dialogs_layout.cpp`, `chat_style_radius.cpp`, `history_view_top_bar_widget.cpp`, `history_view_compose_controls.cpp`, `intro_widget.cpp` |
-| Per-Chat Appearance & Live Chat Preview | `AppearanceChatScreen` | **Implemented** | `ui/beygram/beygram_chat_appearance.{h,cpp}`, `settings_beygram_appearance.cpp` |
-| Profiles, Media Viewer, Stories, Context Menus | `ProfileScreen`, `MediaViewer` | **Partial (Platform Adapted)** | Upstream `Info::Saved::MakeMusic` + Design System v2 palette tokens; deeper custom media-viewer/stories chrome pending |
-
-## 2. BeyGram Network (Built-in Proxy Core)
-
-| Feature | Android Reference | Windows Status | Notes / Target Module |
-| --- | --- | --- | --- |
-| Built-in Mihomo Core Management | `docs/vpn-mihomo.md`, `data/vpn` | **Implemented (Core)** | `beygram/network/mihomo_manager.{h,cpp}` (isolated child process + Win32 Job Object) |
-| YAML / URI / Base64 Subscription Normalization | `vpn-mihomo.md` | **Implemented** | `beygram/network/mihomo_profile.{h,cpp}` |
-| Loopback SOCKS5 + Random Auth + Dynamic Port | `mihomo-loopback` | **Implemented** | `QTcpServer` free-port probe + random `user:pass` |
-| Server List, Delay Test (`web.telegram.org`), Auto-Select | `getProxies`, `testDelay` | **Implemented** | `MihomoManager::TestAllDelays()` + auto-switch on sustained connecting |
-| Safe Core Update & Sanitized Diagnostics | `vpn-mihomo.md` | **Implemented** | SHA-256 verification + secret/URL redaction |
-| Network Settings UI | `ProxyScreen` | **Implemented** | `settings/sections/settings_beygram_network.{h,cpp}` |
-
-## 3. BeyGram Music 2.0 & Yandex Music
-
-| Feature | Android Reference | Windows Status | Notes / Target Module |
-| --- | --- | --- | --- |
-| Yandex Music OAuth Device Flow & API Client | `data/yandex`, `docs/yandex-music-integration.md` | **Implemented** | `beygram/music/yandex_music_client.{h,cpp}` (DPAPI token storage on Windows) |
-| Yandex Search, Likes, Playlists, My Wave, Direct Audio, Lyrics | `MarshalX` OpenAPI | **Implemented** | `YandexMusicClient` with `MP3_SALT` MD5 & `SIGN_KEY` HMAC-SHA256 |
-| Unified Player Model (Queue, History, Shuffle/Repeat, Restore, Smart Preview) | `playback/` | **Implemented** | `beygram/music/beygram_music_model.{h,cpp}` |
-| 10-Band Equalizer & BG Mix (Crossfade / Silence Trim) | `media/bgmix` | **Implemented (Model/UI)** | `BeyGramMusicModel` (DSP audio-graph hookup requires native audio pipeline integration) |
-| BG Kinetic & Synchronized Lyrics / Karaoke (LRC + Word-Timed + LRCLIB) | `docs/bg-kinetic.md`, `data/lyrics` | **Implemented** | `beygram/music/beygram_lyrics_engine.{h,cpp}` + `BeyGramMusicPlayerWidget` |
-| BG Wave Visualizer & Expandable Mini/Full Player | `media/bgwave` | **Implemented** | `beygram/music/beygram_music_player_widget.{h,cpp}` |
-| Windows SMTC & Media Keys Bridge | Android MediaSession | **Platform Adaptation** | `beygram/music/beygram_smtc_bridge.{h,cpp}` |
-| Profile Music Metadata | `docs/profile-music.md` | **Partial** | Model support present; Telegram profile bio/status pinning UI pending |
-
-## 4. General Functional Parity
-
-| Feature | Android Reference | Windows Status | Notes / Target Module |
-| --- | --- | --- | --- |
-| Stealth 2.0 (Read Receipts, Typing, Ghost Online, Exceptions, Schedule) | `docs/stealth-2-audit.md` | **Implemented (Policy)** | `beygram/features/beygram_stealth.{h,cpp}` (MTP send-hook wiring pending compile test) |
-| Trigger Words (Substring & Regex Highlight Rules) | `docs/trigger-words.md` | **Implemented (Engine)** | `beygram/features/beygram_triggers.{h,cpp}` |
-| Sanitized Diagnostic Reports | `diagnostics/` | **Implemented** | `beygram/features/beygram_diagnostics.{h,cpp}` |
-| Unified BeyGram Settings Hub | `BeyGramSettingsScreen` | **Implemented** | `settings/sections/settings_beygram_hub.{h,cpp}` |
-| BG Speech (Desktop Dictation & Transcription) | `docs/bg-speech-feasibility.md` | **Implemented (Local Worker)** | `beygram/speech/bg_speech_engine.{h,cpp}` (async TinyASR/Whisper worker) |
-| BG Camera 2 (Webcam DirectShow + HW H.264 Video Notes) | `docs/bg-camera-2-baseline.md` | **Implemented (Desktop Capture)** | `beygram/camera/bg_camera_manager.{h,cpp}` (DirectShow + NVENC/AMF/QSV/x264 + #1376 coexistence) |
-| Signed GitHub OTA Client | `beygram/ota/README.md` | **Partial** | Existing signed OTA client; disabled in manual builds until DEV trust pin |
-| Premium Emoji, Stickers/GIFs, Reactions, Stories, Quote, Media Editor | Upstream Telegram | **Implemented (Upstream)** | Inherited from Telegram Desktop 7.5.3; visual polish under Design System v2 ongoing |
+| Subsystem | 1. Архитектурная заготовка | 2. Реализованная логика | 3. Подключение к приложению | 4. Доступность через UI | 5. Статическая проверка | 6. Требуется компиляция | 7. Требуется runtime-тестирование |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| **Safe Config Loader (`.env` / `beygram.env`)** | Yes | Yes (`core/beygram_config.*`) | Yes (`YandexMusicClient`, `Diagnostics`) | Implicit (status in Diagnostics) | Yes (secret hygiene test) | Yes | Yes |
+| **Design System v2 (5 Styles, Density, Shape, Motion)** | Yes | Yes (`beygram_design_system.*`) | Yes (`main_window.cpp`, `chat_style_radius.cpp`, `dialogs_layout.cpp`) | Yes (`settings_beygram_appearance.*` + Live Preview) | Yes | Yes | Yes |
+| **Theme-Aware Glass & Win11 DWM Mica/Acrylic** | Yes | Yes (`beygram_glass.*`) | Yes (`main_window.cpp`, `top_bar_widget.cpp`, `compose_controls.cpp`, `media_view_overlay_widget.cpp`) | Yes (auto on `LiquidGlass` / `Signature`) | Yes | Yes | Yes (Win10/Win11) |
+| **GLSL GPU Ambient Shader + Power-Saving Throttle** | Yes | Yes (`beygram_ambient_shader.*`, `beygram_gl_backdrop.*`) | Yes (`BeyGramMusicPlayerWidget`, `PowerSaving::kChatEffects`) | Yes (Music Space + software fallback) | Yes | Yes | Yes (GPU + fallback) |
+| **Per-Chat Appearance Overrides** | Yes | Yes (`beygram_chat_appearance.*`) | Partial (store & live preview wired; per-chat menu entry pending) | Partial (`BeyGramChatPreviewWidget` in Settings) | Yes | Yes | Yes |
+| **Global Music Service (`BeyGramMusicService`)** | Yes | Yes (`beygram_music_service.*`) | Yes (`core/application.cpp` `run()` / `~Application()`) | Yes (`window_main_menu.cpp`, `tray.cpp`) | Yes | Yes | Yes |
+| **FFmpeg Ring-Buffer Audio + 10-Band EQ + Dual-Deck BG Mix** | Yes | Yes (`beygram_audio_engine.*`) | Yes (`BeyGramMusicService`) | Yes (`BeyGramMusicPlayerWidget`) | Yes | Yes | Yes (audio + crossfade) |
+| **Yandex Music (Device Flow, DPAPI, Wave, Likes, Search, Lyrics)** | Yes | Yes (`yandex_music_client.*`) | Yes (`BeyGramMusicService`) | Yes (`BeyGramMusicPlayerWidget` Yandex tab) | Yes | Yes | Yes (OAuth + API) |
+| **BG Kinetic / Word-Timed Karaoke / LRCLIB** | Yes | Yes (`beygram_lyrics_engine.*`) | Yes (`BeyGramMusicService`) | Yes (`BeyGramMusicPlayerWidget`) | Yes | Yes | Yes |
+| **Persistent Docked Mini-Player** | Yes | Yes (`beygram_mini_player.*`) | Yes (`dialogs_widget.cpp` `putBottomButton`) | Yes (bottom of chat list) | Yes | Yes | Yes |
+| **Windows WinRT SMTC + Tray Music Controls** | Yes | Yes (`beygram_smtc_bridge.*`) | Yes (`BeyGramMusicService`, `tray.cpp`) | Yes (Win11 media flyout + Tray) | Yes | Yes | Yes |
+| **Profile Music Playback** | Yes | Yes (`BeyGramMusicModel::profileMusic`) | Yes (`info_profile_inner_widget.cpp` `showSavedMusic`) | Yes (Profile + Player button) | Yes | Yes | Yes |
+| **BeyGram Network (Mihomo Child Process + Job Object)** | Yes | Yes (`mihomo_profile.*`, `mihomo_manager.*`) | Yes (`core/application.cpp` `setCurrentProxy` + `checkProxyRotation`) | Yes (`settings_beygram_network.*`) | Yes | Yes | Yes (no-VPN Telegram) |
+| **Stealth 2.0 (Typing, Read Receipts, Schedule, Exceptions)** | Yes | Yes (`beygram_stealth.*`) | Yes (`api_send_progress.cpp`, `data_histories.cpp` `!force`) | Yes (`settings_beygram_hub.*`) | Yes | Yes | Yes |
+| **Trigger Words** | Yes | Yes (`beygram_triggers.*`) | Yes (`window/notifications_manager.cpp`) | Yes (`settings_beygram_hub.*`) | Yes | Yes | Yes |
+| **BG Camera 2 (DirectShow + HW H.264 + Music Ducking)** | Yes | Yes (`bg_camera_manager.*`, `bg_camera_dialog.*`) | Yes (`BeyGramMusicService` ducking `0.35`) | Yes (`settings_beygram_hub.*` -> Dialog) | Yes | Yes | Yes (webcam + FFmpeg) |
+| **BG Speech (Async TinyASR/Whisper Worker)** | Yes | Yes (`bg_speech_engine.*`, `bg_speech_dialog.*`) | Yes (`BgSpeechEngine::Instance()`) | Yes (`settings_beygram_hub.*` -> Dialog) | Yes | Yes | Yes (worker binary) |
+| **Sanitized Diagnostic Report** | Yes | Yes (`beygram_diagnostics.*`) | Yes (all subsystems) | Yes (`settings_beygram_hub.*` Copy button) | Yes | Yes | Yes |
+| **Full Profile Cover / Stories / Context Menu Deep Redesign** | Partial | Partial (theme/palette tokens) | Partial (`OverridePaletteColors`) | Partial | Yes | Yes | Yes |

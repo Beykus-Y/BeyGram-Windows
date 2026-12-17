@@ -35,6 +35,8 @@ NEW_SOURCE_FILES = [
     "beygram/music/beygram_smtc_bridge.cpp",
     "beygram/music/beygram_music_player_widget.h",
     "beygram/music/beygram_music_player_widget.cpp",
+    "beygram/music/beygram_music_service.h",
+    "beygram/music/beygram_music_service.cpp",
     "beygram/network/mihomo_profile.h",
     "beygram/network/mihomo_profile.cpp",
     "beygram/network/mihomo_manager.h",
@@ -45,8 +47,12 @@ NEW_SOURCE_FILES = [
     "beygram/features/beygram_triggers.cpp",
     "beygram/features/beygram_diagnostics.h",
     "beygram/features/beygram_diagnostics.cpp",
+    "beygram/camera/bg_camera_dialog.h",
+    "beygram/camera/bg_camera_dialog.cpp",
     "beygram/camera/bg_camera_manager.h",
     "beygram/camera/bg_camera_manager.cpp",
+    "beygram/speech/bg_speech_dialog.h",
+    "beygram/speech/bg_speech_dialog.cpp",
     "beygram/speech/bg_speech_engine.h",
     "beygram/speech/bg_speech_engine.cpp",
     "settings/sections/settings_beygram_appearance.h",
@@ -94,7 +100,7 @@ class BeyGram20ParityTest(unittest.TestCase):
     def test_end_to_end_app_wiring(self) -> None:
         wiring_checks = [
             ("settings/sections/settings_main.cpp", "BeyGramHubId()"),
-            ("window/window_main_menu.cpp", "BeyGramMusicPlayerWidget"),
+            ("window/window_main_menu.cpp", "BeyGramMusicService::Instance()"),
             ("window/main_window.cpp", "ApplyWindowBackdrop("),
             ("dialogs/ui/dialogs_layout.cpp", "CurrentDesignProfile()"),
             ("history/view/history_view_top_bar_widget.cpp", "PaintGlassSurface("),
@@ -106,6 +112,12 @@ class BeyGram20ParityTest(unittest.TestCase):
             ("ui/chat/chat_style_radius.cpp", "BeyGram::CurrentDesignProfile()"),
             ("intro/intro_widget.cpp", "PaintAmbientBackdrop("),
             ("beygram/music/beygram_music_player_widget.cpp", "BeyGramGlBackdrop"),
+            ("tray.cpp", "BeyGramMusicService::Instance()"),
+            ("dialogs/dialogs_widget.cpp", "_beygramMiniPlayer"),
+            ("media/view/media_view_overlay_widget.cpp", "PaintGlassSurface("),
+            ("core/application.cpp", "BeyGramMusicService::Instance()"),
+            ("beygram/camera/bg_camera_manager.cpp", "setDuckingFactor"),
+            ("info/profile/info_profile_inner_widget.cpp", "playProfileMusic("),
         ]
         for rel, marker in wiring_checks:
             text = (SOURCE_ROOT / rel).read_text(encoding="utf-8")
