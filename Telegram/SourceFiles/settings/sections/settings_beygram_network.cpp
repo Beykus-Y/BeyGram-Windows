@@ -10,8 +10,10 @@ https://github.com/Beykus-Y/BeyGram-Windows/blob/DEV/LEGAL
 #include "beygram/network/mihomo_manager.h"
 #include "core/application.h"
 #include "lang/lang_keys.h"
+#include "settings/sections/settings_main.h"
 #include "settings/settings_builder.h"
 #include "settings/settings_common.h"
+#include "settings/settings_common_session.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/widgets/fields/input_field.h"
@@ -19,6 +21,9 @@ https://github.com/Beykus-Y/BeyGram-Windows/blob/DEV/LEGAL
 #include "ui/wrap/vertical_layout.h"
 #include "ui/vertical_list.h"
 #include "window/window_session_controller.h"
+#include "styles/style_boxes.h"
+#include "styles/style_layers.h"
+#include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
 
 #include <QtGui/QClipboard>
@@ -54,9 +59,9 @@ private:
 
 const auto kMeta = BuildHelper({
 	.id = BeyGramNetwork::Id(),
-	.parentId = Type(),
+	.parentId = MainId(),
 	.title = &tr::lng_beygram_network_title,
-	.icon = &st::menuIconProxy,
+	.icon = &st::menuIconNetwork,
 }, [](SectionBuilder &builder) {
 	Q_UNUSED(builder);
 });
@@ -85,8 +90,8 @@ void BeyGramNetwork::setupContent(
 		object_ptr<Ui::FlatLabel>(
 			content,
 			StateLabel(manager->state()),
-			st::settingsSubsectionTitle),
-		st::settingsCheckPadding);
+			st::defaultSubsectionTitle),
+		st::settingsSendTypePadding);
 
 	const auto refreshStatus = [=] {
 		auto text = StateLabel(manager->state());
@@ -102,9 +107,9 @@ void BeyGramNetwork::setupContent(
 			st::defaultInputField,
 			tr::lng_beygram_network_sub_placeholder(),
 			manager->config().subscriptionUrl),
-		st::settingsCheckPadding);
+		st::settingsSendTypePadding);
 
-	Ui::AddButtonWithIcon(
+	AddButtonWithIcon(
 		content,
 		tr::lng_beygram_network_import_btn(),
 		st::settingsButton
@@ -116,7 +121,7 @@ void BeyGramNetwork::setupContent(
 			});
 	});
 
-	Ui::AddButtonWithIcon(
+	AddButtonWithIcon(
 		content,
 		tr::lng_beygram_network_connect_btn(),
 		st::settingsButton
@@ -134,7 +139,7 @@ void BeyGramNetwork::setupContent(
 		}
 	});
 
-	Ui::AddButtonWithIcon(
+	AddButtonWithIcon(
 		content,
 		tr::lng_beygram_network_test_delay_btn(),
 		st::settingsButton
@@ -150,7 +155,7 @@ void BeyGramNetwork::setupContent(
 			tr::lng_beygram_network_auto_connect(tr::now),
 			manager->config().autoConnect,
 			st::defaultBoxCheckbox),
-		st::settingsCheckPadding);
+		st::settingsSendTypePadding);
 	autoConnect->checkedChanges(
 	) | rpl::on_next([=](bool checked) {
 		manager->setAutoConnect(checked);
@@ -162,13 +167,13 @@ void BeyGramNetwork::setupContent(
 			tr::lng_beygram_network_auto_best(tr::now),
 			manager->config().autoSelectBest,
 			st::defaultBoxCheckbox),
-		st::settingsCheckPadding);
+		st::settingsSendTypePadding);
 	autoBest->checkedChanges(
 	) | rpl::on_next([=](bool checked) {
 		manager->setAutoSelectBest(checked);
 	}, autoBest->lifetime());
 
-	Ui::AddButtonWithIcon(
+	AddButtonWithIcon(
 		content,
 		tr::lng_beygram_network_copy_diag_btn(),
 		st::settingsButton

@@ -451,7 +451,7 @@ void BuildSectionButtons(SectionBuilder &builder) {
 	builder.addSectionButton({
 		.title = tr::lng_beygram_network_title(),
 		.targetSection = BeyGramNetworkId(),
-		.icon = { &st::menuIconProxy },
+		.icon = { &st::menuIconNetwork },
 		.keywords = { u"mihomo"_q, u"proxy"_q, u"vpn"_q, u"network"_q },
 	});
 

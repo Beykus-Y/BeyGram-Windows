@@ -14,8 +14,10 @@ https://github.com/Beykus-Y/BeyGram-Windows/blob/DEV/LEGAL
 #include "lang/lang_keys.h"
 #include "settings/sections/settings_beygram_appearance.h"
 #include "settings/sections/settings_beygram_network.h"
+#include "settings/sections/settings_main.h"
 #include "settings/settings_builder.h"
 #include "settings/settings_common.h"
+#include "settings/settings_common_session.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/widgets/fields/input_field.h"
@@ -23,6 +25,9 @@ https://github.com/Beykus-Y/BeyGram-Windows/blob/DEV/LEGAL
 #include "ui/wrap/vertical_layout.h"
 #include "ui/vertical_list.h"
 #include "window/window_session_controller.h"
+#include "styles/style_boxes.h"
+#include "styles/style_layers.h"
+#include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
 
 #include <QtGui/QClipboard>
@@ -48,7 +53,7 @@ private:
 
 const auto kMeta = BuildHelper({
 	.id = BeyGramHub::Id(),
-	.parentId = Type(),
+	.parentId = MainId(),
 	.title = &tr::lng_beygram_features_hub_title,
 	.icon = &st::menuIconSettings,
 }, [](SectionBuilder &builder) {
@@ -74,7 +79,7 @@ void BeyGramHub::setupContent(
 	TriggerWordsEngine::Instance().load(tdataDir);
 
 	Ui::AddSubsectionTitle(content, tr::lng_beygram_features_core_sections());
-	Ui::AddButtonWithIcon(
+	AddButtonWithIcon(
 		content,
 		tr::lng_beygram_design_title(),
 		st::settingsButton,
@@ -82,11 +87,11 @@ void BeyGramHub::setupContent(
 	)->setClickedCallback([=] {
 		controller->showSettings(BeyGramAppearanceId());
 	});
-	Ui::AddButtonWithIcon(
+	AddButtonWithIcon(
 		content,
 		tr::lng_beygram_network_title(),
 		st::settingsButton,
-		{ &st::menuIconProxy }
+		{ &st::menuIconNetwork }
 	)->setClickedCallback([=] {
 		controller->showSettings(BeyGramNetworkId());
 	});
@@ -113,7 +118,7 @@ void BeyGramHub::setupContent(
 				label,
 				initial,
 				st::defaultBoxCheckbox),
-			st::settingsCheckPadding);
+			st::settingsSendTypePadding);
 		cb->checkedChanges(
 		) | rpl::on_next([=](bool checked) {
 			applyFn(checked);
@@ -148,8 +153,8 @@ void BeyGramHub::setupContent(
 			content,
 			st::defaultInputField,
 			tr::lng_beygram_features_trigger_placeholder()),
-		st::settingsCheckPadding);
-	Ui::AddButtonWithIcon(
+		st::settingsSendTypePadding);
+	AddButtonWithIcon(
 		content,
 		tr::lng_beygram_features_trigger_add(),
 		st::settingsButton
@@ -179,7 +184,7 @@ void BeyGramHub::setupContent(
 	Ui::AddSkip(content);
 	Ui::AddDivider(content);
 	Ui::AddSkip(content);
-	Ui::AddButtonWithIcon(
+	AddButtonWithIcon(
 		content,
 		tr::lng_beygram_features_copy_diagnostics(),
 		st::settingsButton

@@ -9,8 +9,10 @@ https://github.com/Beykus-Y/BeyGram-Windows/blob/DEV/LEGAL
 
 #include "core/application.h"
 #include "lang/lang_keys.h"
+#include "settings/sections/settings_main.h"
 #include "settings/settings_builder.h"
 #include "settings/settings_common.h"
+#include "settings/settings_common_session.h"
 #include "ui/beygram/beygram_design_system.h"
 #include "ui/beygram/beygram_glass.h"
 #include "ui/widgets/buttons.h"
@@ -18,7 +20,11 @@ https://github.com/Beykus-Y/BeyGram-Windows/blob/DEV/LEGAL
 #include "ui/widgets/labels.h"
 #include "ui/wrap/vertical_layout.h"
 #include "ui/vertical_list.h"
+#include "window/window_controller.h"
 #include "window/window_session_controller.h"
+#include "styles/style_boxes.h"
+#include "styles/style_layers.h"
+#include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
 
 #include <QtCore/QDir>
@@ -73,16 +79,11 @@ private:
 
 const auto kMeta = BuildHelper({
 	.id = BeyGramAppearance::Id(),
-	.parentId = Type(),
+	.parentId = MainId(),
 	.title = &tr::lng_beygram_design_title,
 	.icon = &st::menuIconPalette,
 }, [](SectionBuilder &builder) {
-	const auto controller = builder.controller();
-	if (!controller) {
-		return;
-	}
-	const auto container = builder.add(nullptr);
-	Q_UNUSED(container);
+	Q_UNUSED(builder);
 });
 
 BeyGramAppearance::BeyGramAppearance(
@@ -114,8 +115,8 @@ void BeyGramAppearance::setupContent(
 				styleGroup,
 				value,
 				label,
-				st::settingsCheck),
-			st::settingsCheckPadding);
+				st::settingsSendType),
+			st::settingsSendTypePadding);
 	};
 	addStyle(DesignStyle::Default, tr::lng_beygram_design_style_default(tr::now));
 	addStyle(DesignStyle::Material2, tr::lng_beygram_design_style_m2(tr::now));
@@ -126,10 +127,9 @@ void BeyGramAppearance::setupContent(
 	styleGroup->setChangedCallback([=](DesignStyle value) {
 		state->style = value;
 		SaveDesignProfile(*state);
-		if (const auto win = controller->window().widget()) {
-			const auto dark = (st::windowBg->c.lightness() < 128);
-			ApplyWindowBackdrop(win, state->style, state->glassQuality, dark);
-		}
+		const auto win = controller->window().widget();
+		const auto dark = (st::windowBg->c.lightness() < 128);
+		ApplyWindowBackdrop(win.get(), state->style, state->glassQuality, dark);
 	});
 
 	Ui::AddSkip(content);
@@ -145,8 +145,8 @@ void BeyGramAppearance::setupContent(
 				glassGroup,
 				value,
 				label,
-				st::settingsCheck),
-			st::settingsCheckPadding);
+				st::settingsSendType),
+			st::settingsSendTypePadding);
 	};
 	addGlass(GlassQuality::Auto, tr::lng_beygram_design_glass_auto(tr::now));
 	addGlass(GlassQuality::High, tr::lng_beygram_design_glass_high(tr::now));
@@ -170,8 +170,8 @@ void BeyGramAppearance::setupContent(
 				densityGroup,
 				value,
 				label,
-				st::settingsCheck),
-			st::settingsCheckPadding);
+				st::settingsSendType),
+			st::settingsSendTypePadding);
 	};
 	addDensity(DensityMode::Compact, tr::lng_beygram_design_density_compact(tr::now));
 	addDensity(DensityMode::Comfortable, tr::lng_beygram_design_density_comfortable(tr::now));
@@ -194,8 +194,8 @@ void BeyGramAppearance::setupContent(
 				motionGroup,
 				value,
 				label,
-				st::settingsCheck),
-			st::settingsCheckPadding);
+				st::settingsSendType),
+			st::settingsSendTypePadding);
 	};
 	addMotion(MotionPreset::Full, tr::lng_beygram_design_motion_full(tr::now));
 	addMotion(MotionPreset::Reduced, tr::lng_beygram_design_motion_reduced(tr::now));

@@ -268,6 +268,12 @@ void Histories::readInboxTill(
 		).arg(tillId.bare
 		).arg(Logs::b(force)));
 
+	if (!force
+		&& BeyGram::Features::StealthManager::Instance().shouldSuppressReadReceipt(
+			history->peer->id.value)) {
+		return;
+	}
+
 	const auto syncGuard = gsl::finally([&] {
 		DEBUG_LOG(("Reading: in guard, unread %1."
 			).arg(history->unreadCount()));
@@ -780,11 +786,6 @@ void Histories::sendReadRequest(not_null<History*> history, State &state) {
 			sendReadRequests();
 			finish();
 		};
-		if (BeyGram::Features::StealthManager::Instance().shouldSuppressReadReceipt(
-				history->peer->id.value)) {
-			finished();
-			return 0;
-		}
 		if (const auto channel = history->peer->asChannel()) {
 			return session().api().request(MTPchannels_ReadHistory(
 				channel->inputChannel(),
@@ -842,11 +843,6 @@ void Histories::deleteMessages(
 			finish();
 			history->requestChatListMessage();
 		};
-		if (BeyGram::Features::StealthManager::Instance().shouldSuppressReadReceipt(
-				history->peer->id.value)) {
-			finished();
-			return 0;
-		}
 		if (const auto channel = history->peer->asChannel()) {
 			return session().api().request(MTPchannels_DeleteMessages(
 				channel->inputChannel(),
