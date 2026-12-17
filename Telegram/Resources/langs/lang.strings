@@ -9797,4 +9797,19 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_beygram_network_auto_best" = "Auto-select lowest-latency node";
 "lng_beygram_network_copy_diag_btn" = "Copy Sanitized Network Log";
 
+"lng_beygram_features_hub_title" = "BeyGram 2.0";
+"lng_beygram_features_core_sections" = "BeyGram Subsystems";
+"lng_beygram_features_stealth_title" = "Stealth 2.0";
+"lng_beygram_features_stealth_enable" = "Enable Stealth 2.0";
+"lng_beygram_features_stealth_read" = "Hide read receipts";
+"lng_beygram_features_stealth_typing" = "Hide typing and upload status";
+"lng_beygram_features_stealth_ghost" = "Ghost online mode";
+"lng_beygram_features_triggers_title" = "Trigger Words";
+"lng_beygram_features_trigger_placeholder" = "Add trigger word or phrase...";
+"lng_beygram_features_trigger_add" = "Add Trigger Word";
+"lng_beygram_features_experimental" = "Experimental Desktop Features";
+"lng_beygram_features_bg_speech" = "BG Speech (Desktop Dictation)";
+"lng_beygram_features_bg_camera2" = "BG Camera 2 (Webcam Enhancements)";
+"lng_beygram_features_copy_diagnostics" = "Copy Sanitized Diagnostic Report";
+
 // Keys finished

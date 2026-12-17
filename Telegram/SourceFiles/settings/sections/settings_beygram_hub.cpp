@@ -1,0 +1,205 @@
+/*
+This file is part of BeyGram Desktop,
+an unofficial Telegram Desktop based client.
+
+For license and copyright information please follow this link:
+https://github.com/Beykus-Y/BeyGram-Windows/blob/DEV/LEGAL
+*/
+#include "settings/sections/settings_beygram_hub.h"
+
+#include "beygram/features/beygram_diagnostics.h"
+#include "beygram/features/beygram_stealth.h"
+#include "beygram/features/beygram_triggers.h"
+#include "core/application.h"
+#include "lang/lang_keys.h"
+#include "settings/sections/settings_beygram_appearance.h"
+#include "settings/sections/settings_beygram_network.h"
+#include "settings/settings_builder.h"
+#include "settings/settings_common.h"
+#include "ui/widgets/buttons.h"
+#include "ui/widgets/checkbox.h"
+#include "ui/widgets/fields/input_field.h"
+#include "ui/widgets/labels.h"
+#include "ui/wrap/vertical_layout.h"
+#include "ui/vertical_list.h"
+#include "window/window_session_controller.h"
+#include "styles/style_settings.h"
+
+#include <QtGui/QClipboard>
+#include <QtGui/QGuiApplication>
+
+namespace Settings {
+namespace {
+
+using namespace BeyGram::Features;
+
+class BeyGramHub final : public Section<BeyGramHub> {
+public:
+	BeyGramHub(
+		QWidget *parent,
+		not_null<Window::SessionController*> controller);
+
+	[[nodiscard]] rpl::producer<QString> title() override;
+
+private:
+	void setupContent(not_null<Window::SessionController*> controller);
+
+};
+
+const auto kMeta = BuildHelper({
+	.id = BeyGramHub::Id(),
+	.parentId = Type(),
+	.title = &tr::lng_beygram_features_hub_title,
+	.icon = &st::menuIconSettings,
+}, [](SectionBuilder &builder) {
+	Q_UNUSED(builder);
+});
+
+BeyGramHub::BeyGramHub(
+	QWidget *parent,
+	not_null<Window::SessionController*> controller)
+: Section(parent, controller) {
+	setupContent(controller);
+}
+
+rpl::producer<QString> BeyGramHub::title() {
+	return tr::lng_beygram_features_hub_title();
+}
+
+void BeyGramHub::setupContent(
+		not_null<Window::SessionController*> controller) {
+	const auto content = Ui::CreateChild<Ui::VerticalLayout>(this);
+	const auto tdataDir = cWorkingDir() + u"tdata"_q;
+	StealthManager::Instance().load(tdataDir);
+	TriggerWordsEngine::Instance().load(tdataDir);
+
+	Ui::AddSubsectionTitle(content, tr::lng_beygram_features_core_sections());
+	Ui::AddButtonWithIcon(
+		content,
+		tr::lng_beygram_design_title(),
+		st::settingsButton,
+		{ &st::menuIconPalette }
+	)->setClickedCallback([=] {
+		controller->showSettings(BeyGramAppearanceId());
+	});
+	Ui::AddButtonWithIcon(
+		content,
+		tr::lng_beygram_network_title(),
+		st::settingsButton,
+		{ &st::menuIconProxy }
+	)->setClickedCallback([=] {
+		controller->showSettings(BeyGramNetworkId());
+	});
+
+	Ui::AddSkip(content);
+	Ui::AddDivider(content);
+	Ui::AddSkip(content);
+	Ui::AddSubsectionTitle(content, tr::lng_beygram_features_stealth_title());
+
+	const auto policy = std::make_shared<StealthPolicy>(
+		StealthManager::Instance().policy());
+	const auto saveStealth = [=] {
+		StealthManager::Instance().setPolicy(*policy);
+		StealthManager::Instance().save(tdataDir);
+	};
+
+	const auto addToggle = [&](
+			const QString &label,
+			bool initial,
+			auto applyFn) {
+		const auto cb = content->add(
+			object_ptr<Ui::Checkbox>(
+				content,
+				label,
+				initial,
+				st::defaultBoxCheckbox),
+			st::settingsCheckPadding);
+		cb->checkedChanges(
+		) | rpl::on_next([=](bool checked) {
+			applyFn(checked);
+			saveStealth();
+		}, cb->lifetime());
+	};
+
+	addToggle(
+		tr::lng_beygram_features_stealth_enable(tr::now),
+		policy->enabled,
+		[=](bool v) { policy->enabled = v; });
+	addToggle(
+		tr::lng_beygram_features_stealth_read(tr::now),
+		policy->hideReadReceipts,
+		[=](bool v) { policy->hideReadReceipts = v; });
+	addToggle(
+		tr::lng_beygram_features_stealth_typing(tr::now),
+		policy->hideTypingAndUpload,
+		[=](bool v) { policy->hideTypingAndUpload = v; });
+	addToggle(
+		tr::lng_beygram_features_stealth_ghost(tr::now),
+		policy->ghostOnlineMode,
+		[=](bool v) { policy->ghostOnlineMode = v; });
+
+	Ui::AddSkip(content);
+	Ui::AddDivider(content);
+	Ui::AddSkip(content);
+	Ui::AddSubsectionTitle(content, tr::lng_beygram_features_triggers_title());
+
+	const auto triggerInput = content->add(
+		object_ptr<Ui::InputField>(
+			content,
+			st::defaultInputField,
+			tr::lng_beygram_features_trigger_placeholder()),
+		st::settingsCheckPadding);
+	Ui::AddButtonWithIcon(
+		content,
+		tr::lng_beygram_features_trigger_add(),
+		st::settingsButton
+	)->setClickedCallback([=] {
+		const auto text = triggerInput->getLastText().trimmed();
+		if (!text.isEmpty()) {
+			TriggerWordsEngine::Instance().addRule({ text, false, false, true });
+			TriggerWordsEngine::Instance().save(tdataDir);
+			triggerInput->setText(QString());
+		}
+	});
+
+	Ui::AddSkip(content);
+	Ui::AddDivider(content);
+	Ui::AddSkip(content);
+	Ui::AddSubsectionTitle(content, tr::lng_beygram_features_experimental());
+
+	addToggle(
+		tr::lng_beygram_features_bg_speech(tr::now),
+		policy->experimentalBgSpeech,
+		[=](bool v) { policy->experimentalBgSpeech = v; });
+	addToggle(
+		tr::lng_beygram_features_bg_camera2(tr::now),
+		policy->experimentalBgCamera2,
+		[=](bool v) { policy->experimentalBgCamera2 = v; });
+
+	Ui::AddSkip(content);
+	Ui::AddDivider(content);
+	Ui::AddSkip(content);
+	Ui::AddButtonWithIcon(
+		content,
+		tr::lng_beygram_features_copy_diagnostics(),
+		st::settingsButton
+	)->setClickedCallback([=] {
+		QGuiApplication::clipboard()->setText(
+			BuildSanitizedDiagnosticsReport());
+	});
+
+	Ui::ResizeFitChild(this, content);
+}
+
+} // namespace
+
+Type BeyGramHubId() {
+	return BeyGramHub::Id();
+}
+
+namespace Builder {
+
+SectionBuildMethod BeyGramHubSection = kMeta.build;
+
+} // namespace Builder
+} // namespace Settings

@@ -364,6 +364,12 @@ PRIVATE
     boxes/peers/tag_info_box.h
     boxes/peers/verify_peers_box.cpp
     boxes/peers/verify_peers_box.h
+    beygram/features/beygram_diagnostics.cpp
+    beygram/features/beygram_diagnostics.h
+    beygram/features/beygram_stealth.cpp
+    beygram/features/beygram_stealth.h
+    beygram/features/beygram_triggers.cpp
+    beygram/features/beygram_triggers.h
     beygram/music/beygram_lyrics_engine.cpp
     beygram/music/beygram_lyrics_engine.h
     beygram/music/beygram_music_model.cpp
@@ -2194,6 +2200,8 @@ PRIVATE
     settings/sections/settings_advanced.h
     settings/sections/settings_beygram_appearance.cpp
     settings/sections/settings_beygram_appearance.h
+    settings/sections/settings_beygram_hub.cpp
+    settings/sections/settings_beygram_hub.h
     settings/sections/settings_beygram_network.cpp
     settings/sections/settings_beygram_network.h
     settings/sections/settings_chat.cpp
