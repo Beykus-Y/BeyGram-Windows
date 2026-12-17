@@ -9,11 +9,11 @@ https://github.com/Beykus-Y/BeyGram-Windows/blob/DEV/LEGAL
 
 #include "ui/beygram/beygram_design_system.h"
 #include "ui/beygram/beygram_theme.h"
+#include "ui/rp_widget.h"
 
 #include <QtCore/QHash>
 #include <QtCore/QString>
 #include <QtGui/QColor>
-#include <QtWidgets/QWidget>
 
 #include <cstdint>
 #include <optional>
@@ -49,7 +49,7 @@ private:
 
 // Live interactive preview widget showing incoming/outgoing bubbles, reply bar,
 // timestamp, and active Design System v2 / Ambient Shader backdrop.
-class BeyGramChatPreviewWidget final : public QWidget {
+class BeyGramChatPreviewWidget final : public Ui::RpWidget {
 public:
 	explicit BeyGramChatPreviewWidget(QWidget *parent = nullptr);
 

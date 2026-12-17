@@ -32,6 +32,7 @@ https://github.com/Beykus-Y/BeyGram-Windows/blob/DEV/LEGAL
 namespace Settings {
 namespace {
 
+using namespace Builder;
 using namespace BeyGram::Network;
 
 [[nodiscard]] QString StateLabel(NetworkState state) {

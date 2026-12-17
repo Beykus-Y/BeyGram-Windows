@@ -36,6 +36,7 @@ https://github.com/Beykus-Y/BeyGram-Windows/blob/DEV/LEGAL
 namespace Settings {
 namespace {
 
+using namespace Builder;
 using namespace Ui::BeyGram;
 
 [[nodiscard]] QString AppearanceJsonPath() {

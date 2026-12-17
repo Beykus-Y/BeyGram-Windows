@@ -9,7 +9,7 @@ https://github.com/Beykus-Y/BeyGram-Windows/blob/DEV/LEGAL
 
 #include "ui/beygram/beygram_glass.h"
 
-#include <QtGui/QOpenGLShaderProgram>
+#include <QOpenGLShaderProgram>
 #include <QtGui/QVector3D>
 
 namespace Ui::BeyGram {

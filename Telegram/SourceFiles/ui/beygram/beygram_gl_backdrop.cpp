@@ -9,7 +9,7 @@ https://github.com/Beykus-Y/BeyGram-Windows/blob/DEV/LEGAL
 
 #include "ui/power_saving.h"
 
-#include <QtGui/QOpenGLShaderProgram>
+#include <QOpenGLShaderProgram>
 #include <QtGui/QPainter>
 
 #include <algorithm>

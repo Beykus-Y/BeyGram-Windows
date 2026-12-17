@@ -112,9 +112,10 @@ void ChatAppearanceStore::clearForPeer(uint64_t peerId) {
 }
 
 BeyGramChatPreviewWidget::BeyGramChatPreviewWidget(QWidget *parent)
-: QWidget(parent)
+: Ui::RpWidget(parent)
 , _profile(CurrentDesignProfile()) {
 	setMinimumHeight(148);
+	resize(width(), 148);
 }
 
 void BeyGramChatPreviewWidget::setProfile(const DesignProfile &profile) {
