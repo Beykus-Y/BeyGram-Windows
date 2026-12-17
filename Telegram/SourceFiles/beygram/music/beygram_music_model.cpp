@@ -172,6 +172,7 @@ void BeyGramMusicModel::setQueue(
 		recordHistory(_queue[_currentIndex]);
 	}
 	saveState();
+	_stateChanges.fire({});
 }
 
 void BeyGramMusicModel::enqueueNext(MusicTrackItem track) {
@@ -184,6 +185,7 @@ void BeyGramMusicModel::enqueueNext(MusicTrackItem track) {
 			std::move(track));
 	}
 	saveState();
+	_stateChanges.fire({});
 }
 
 void BeyGramMusicModel::playIndex(int index) {
@@ -195,6 +197,7 @@ void BeyGramMusicModel::playIndex(int index) {
 	_playing = true;
 	recordHistory(_queue[_currentIndex]);
 	saveState();
+	_stateChanges.fire({});
 }
 
 void BeyGramMusicModel::next() {
@@ -252,16 +255,19 @@ void BeyGramMusicModel::setPositionMs(qint64 posMs) {
 void BeyGramMusicModel::setVolume(double volume01) {
 	_volume = std::clamp(volume01, 0.0, 1.0);
 	saveState();
+	_stateChanges.fire({});
 }
 
 void BeyGramMusicModel::setShuffle(bool shuffle) {
 	_shuffle = shuffle;
 	saveState();
+	_stateChanges.fire({});
 }
 
 void BeyGramMusicModel::setRepeat(RepeatMode mode) {
 	_repeat = mode;
 	saveState();
+	_stateChanges.fire({});
 }
 
 const MusicTrackItem *BeyGramMusicModel::currentTrack() const {
@@ -275,11 +281,13 @@ const MusicTrackItem *BeyGramMusicModel::currentTrack() const {
 void BeyGramMusicModel::setBgMix(const BgMixSettings &mix) {
 	_bgMix = mix;
 	saveState();
+	_stateChanges.fire({});
 }
 
 void BeyGramMusicModel::setEqualizer(const EqualizerSettings &eq) {
 	_eq = eq;
 	saveState();
+	_stateChanges.fire({});
 }
 
 void BeyGramMusicModel::applyEqPreset(EqPreset preset) {
@@ -307,15 +315,21 @@ void BeyGramMusicModel::applyEqPreset(EqPreset preset) {
 		break;
 	}
 	saveState();
+	_stateChanges.fire({});
 }
 
 void BeyGramMusicModel::setSmartPreviewEnabled(bool enabled) {
 	_smartPreview = enabled;
 	saveState();
+	_stateChanges.fire({});
 }
 
 void BeyGramMusicModel::setProfileMusic(const ProfileMusicEntry &entry) {
 	_profileMusic = entry;
+}
+
+rpl::producer<> BeyGramMusicModel::stateChanges() const {
+	return _stateChanges.events();
 }
 
 void BeyGramMusicModel::recordHistory(const MusicTrackItem &track) {

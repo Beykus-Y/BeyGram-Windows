@@ -9,6 +9,7 @@ https://github.com/Beykus-Y/BeyGram-Windows/blob/DEV/LEGAL
 
 #include <QtCore/QObject>
 #include <QtCore/QString>
+#include <rpl/event_stream.h>
 #include <rpl/producer.h>
 
 #include <array>
@@ -134,6 +135,7 @@ private:
 	BgMixSettings _bgMix;
 	EqualizerSettings _eq;
 	ProfileMusicEntry _profileMusic;
+	mutable rpl::event_stream<> _stateChanges;
 
 };
 
