@@ -17,11 +17,11 @@ Status legend:
 | --- | --- | --- | --- |
 | Warm / Graphite / AMOLED Palettes | `Color.kt`, `ThemePresets.kt` | **Implemented** | `ui/beygram/beygram_theme.{h,cpp}`, `beygram/theme/generate_theme.py` |
 | Custom Colours & WCAG Contrast Guard | `AppearanceCustomColorsScreen.kt`, `ThemeOverrides.kt` | **Implemented** | `ui/beygram/beygram_appearance.{h,cpp}`, `tdata/beygram-appearance.json` |
-| Design System v2 (5 Styles: Default, M2, M3, LiquidGlass, Signature) | `docs/design-system-v2.md` | **Implemented (Foundation)** | `ui/beygram/beygram_design_system.{h,cpp}` |
-| Glass Quality / Density / Bubble Shape / Motion Presets | `AppearanceConfig.kt` | **Implemented (Foundation)** | `ui/beygram/beygram_design_system.{h,cpp}`, `settings_beygram_appearance.{h,cpp}` |
-| Liquid Glass & Ambient Dynamic Backdrops | `docs/liquid-glass.md` | **Partial** | `ui/beygram/beygram_glass.{h,cpp}` (QPainter + Win11 DWM Mica/Acrylic; full chat/sidebar chrome rollout ongoing) |
-| Main Screen, Chat List, Folders, Bubbles, Composer Redesign | `ChatsScreen`, `ChatScreen` | **Needs Redesign** | Two-plane palette applied; full Design System v2 token binding across chat chrome in progress |
-| Profiles, Media Viewer, Stories, Context Menus, Auth/Network Screens | `ProfileScreen`, `MediaViewer` | **Needs Redesign** | Desktop multi-window & HiDPI adaptations planned |
+| Design System v2 (5 Styles: Default, M2, M3, LiquidGlass, Signature) | `docs/design-system-v2.md` | **Implemented (Wired)** | `ui/beygram/beygram_design_system.{h,cpp}`, `window/main_window.cpp` |
+| Glass Quality / Density / Bubble Shape / Motion Presets | `AppearanceConfig.kt` | **Implemented (Wired)** | `settings_beygram_appearance.{h,cpp}` linked from `settings_main.cpp` |
+| Liquid Glass, DWM Mica/Acrylic & GLSL Ambient Shader | `docs/liquid-glass.md` | **Implemented (Core + Chrome)** | `ui/beygram/beygram_glass.{h,cpp}`, `beygram_ambient_shader.{h,cpp}` |
+| Main Screen, Chat List, TopBar, Composer Redesign | `ChatsScreen`, `ChatScreen` | **Partial (Wired)** | `dialogs_layout.cpp`, `history_view_top_bar_widget.cpp`, `history_view_compose_controls.cpp` (full chat-bubble/profile/stories/media-viewer redesign ongoing) |
+| Profiles, Media Viewer, Stories, Context Menus, Auth/Network Screens | `ProfileScreen`, `MediaViewer` | **Needs Redesign** | Upstream `Info::Saved::MakeMusic` present; full visual overhaul pending |
 
 ## 2. BeyGram Network (Built-in Proxy Core)
 

@@ -10,10 +10,14 @@ LANG_PATH = REPO_ROOT / "Telegram" / "Resources" / "langs" / "lang.strings"
 NEW_SOURCE_FILES = [
     "core/beygram_config.h",
     "core/beygram_config.cpp",
+    "ui/beygram/beygram_ambient_shader.h",
+    "ui/beygram/beygram_ambient_shader.cpp",
     "ui/beygram/beygram_design_system.h",
     "ui/beygram/beygram_design_system.cpp",
     "ui/beygram/beygram_glass.h",
     "ui/beygram/beygram_glass.cpp",
+    "beygram/music/beygram_audio_engine.h",
+    "beygram/music/beygram_audio_engine.cpp",
     "beygram/music/yandex_music_types.h",
     "beygram/music/yandex_music_client.h",
     "beygram/music/yandex_music_client.cpp",
@@ -76,6 +80,23 @@ class BeyGram20ParityTest(unittest.TestCase):
             if not stripped or stripped.startswith("#"):
                 continue
             self.assertTrue(stripped.endswith("="), f"Non-empty value in .env.example: {stripped}")
+
+    def test_end_to_end_app_wiring(self) -> None:
+        wiring_checks = [
+            ("settings/sections/settings_main.cpp", "BeyGramHubId()"),
+            ("window/window_main_menu.cpp", "BeyGramMusicPlayerWidget"),
+            ("window/main_window.cpp", "ApplyWindowBackdrop("),
+            ("dialogs/ui/dialogs_layout.cpp", "CurrentDesignProfile()"),
+            ("history/view/history_view_top_bar_widget.cpp", "PaintGlassSurface("),
+            ("history/view/controls/history_view_compose_controls.cpp", "PaintGlassSurface("),
+            ("core/application.cpp", "MihomoManager::Instance()"),
+            ("api/api_send_progress.cpp", "shouldSuppressAction("),
+            ("data/data_histories.cpp", "shouldSuppressReadReceipt("),
+            ("window/notifications_manager.cpp", "TriggerWordsEngine::Instance()"),
+        ]
+        for rel, marker in wiring_checks:
+            text = (SOURCE_ROOT / rel).read_text(encoding="utf-8")
+            self.assertIn(marker, text, f"Expected wiring marker '{marker}' missing in {rel}")
 
     def test_docs_present(self) -> None:
         for doc in (
