@@ -13,8 +13,8 @@ https://github.com/Beykus-Y/BeyGram-Windows/blob/DEV/LEGAL
 #include "ui/beygram/beygram_glass.h"
 #include "ui/beygram/beygram_theme.h"
 
-#include <QtCore/QDesktopServices>
 #include <QtCore/QUrl>
+#include <QtGui/QDesktopServices>
 #include <QtGui/QImage>
 #include <QtGui/QPainter>
 #include <QtGui/QResizeEvent>
