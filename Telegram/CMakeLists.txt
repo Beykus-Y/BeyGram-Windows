@@ -364,6 +364,8 @@ PRIVATE
     boxes/peers/tag_info_box.h
     boxes/peers/verify_peers_box.cpp
     boxes/peers/verify_peers_box.h
+    beygram/camera/bg_camera_manager.cpp
+    beygram/camera/bg_camera_manager.h
     beygram/features/beygram_diagnostics.cpp
     beygram/features/beygram_diagnostics.h
     beygram/features/beygram_stealth.cpp
@@ -389,6 +391,8 @@ PRIVATE
     beygram/network/mihomo_manager.h
     beygram/network/mihomo_profile.cpp
     beygram/network/mihomo_profile.h
+    beygram/speech/bg_speech_engine.cpp
+    beygram/speech/bg_speech_engine.h
     boxes/about_box.cpp
     boxes/about_box.h
     boxes/about_sponsored_box.cpp

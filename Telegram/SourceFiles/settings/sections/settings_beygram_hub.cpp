@@ -7,9 +7,11 @@ https://github.com/Beykus-Y/BeyGram-Windows/blob/DEV/LEGAL
 */
 #include "settings/sections/settings_beygram_hub.h"
 
+#include "beygram/camera/bg_camera_manager.h"
 #include "beygram/features/beygram_diagnostics.h"
 #include "beygram/features/beygram_stealth.h"
 #include "beygram/features/beygram_triggers.h"
+#include "beygram/speech/bg_speech_engine.h"
 #include "core/application.h"
 #include "lang/lang_keys.h"
 #include "settings/sections/settings_beygram_appearance.h"
@@ -180,6 +182,22 @@ void BeyGramHub::setupContent(
 		tr::lng_beygram_features_bg_camera2(tr::now),
 		policy->experimentalBgCamera2,
 		[=](bool v) { policy->experimentalBgCamera2 = v; });
+
+	BeyGram::Speech::BgSpeechEngine::Instance().setDataDir(tdataDir);
+	BeyGram::Speech::BgSpeechEngine::Instance().loadConfig();
+	const auto videoCount = BeyGram::Camera::BgCameraManager::Instance()
+		.enumerateVideoDevices()
+		.size();
+	const auto speechReady = BeyGram::Speech::BgSpeechEngine::Instance()
+		.isWorkerAvailable();
+	content->add(
+		object_ptr<Ui::FlatLabel>(
+			content,
+			u"Camera devices: %1 | Speech worker: %2"_q
+				.arg(videoCount)
+				.arg(speechReady ? u"ready"_q : u"missing"_q),
+			st::defaultSubsectionTitle),
+		st::settingsSendTypePadding);
 
 	Ui::AddSkip(content);
 	Ui::AddDivider(content);
