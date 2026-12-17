@@ -9,12 +9,17 @@ https://github.com/Beykus-Y/BeyGram-Windows/blob/DEV/LEGAL
 
 #include "lang/lang_keys.h"
 #include "ui/beygram/beygram_design_system.h"
+#include "ui/beygram/beygram_gl_backdrop.h"
 #include "ui/beygram/beygram_glass.h"
 #include "ui/beygram/beygram_theme.h"
 
 #include <QtCore/QDesktopServices>
 #include <QtCore/QUrl>
+#include <QtGui/QImage>
 #include <QtGui/QPainter>
+#include <QtGui/QResizeEvent>
+#include <QtNetwork/QNetworkReply>
+#include <QtNetwork/QNetworkRequest>
 #include <QtWidgets/QHBoxLayout>
 #include <QtWidgets/QLabel>
 #include <QtWidgets/QLineEdit>
@@ -42,7 +47,16 @@ BeyGramMusicPlayerWidget::BeyGramMusicPlayerWidget(
 , _audio(this)
 , _yandex(this)
 , _lyricsEngine(this)
-, _smtc(this) {
+, _smtc(this)
+, _activeColors(Ui::BeyGram::TokensFor(
+	Ui::BeyGram::ThemePreset::Warm,
+	Ui::BeyGram::ThemeMode::Dark,
+	true)) {
+	_glBackdrop = new Ui::BeyGram::BeyGramGlBackdrop(this);
+	_glBackdrop->setColors(_activeColors, true);
+	_glBackdrop->setMotionPreset(Ui::BeyGram::CurrentDesignProfile().motion);
+	_glBackdrop->lower();
+
 	_model.setStorageDir(_tdataDir);
 	_model.loadState();
 	_audio.setCacheDir(_tdataDir + u"/beygram_music_cache"_q);
@@ -88,6 +102,7 @@ BeyGramMusicPlayerWidget::BeyGramMusicPlayerWidget(
 			refreshTrackUi();
 		});
 	_smtc.installGlobalMediaKeys();
+	_smtc.attachWindow(this);
 
 	_animTimer.setInterval(33);
 	QObject::connect(&_animTimer, &QTimer::timeout, this, [this] {
@@ -97,6 +112,17 @@ BeyGramMusicPlayerWidget::BeyGramMusicPlayerWidget(
 				_model.setPositionMs(_audio.positionMs());
 			} else {
 				_model.setPositionMs(_model.positionMs() + 33);
+			}
+			const auto spectrum = _audio.spectrum24();
+			float energySum = 0.0f;
+			for (const auto v : spectrum) {
+				energySum += v;
+			}
+			if (_glBackdrop) {
+				_glBackdrop->setAudioEnergy(energySum / 24.0f);
+			}
+			if (_miniPlayer) {
+				_miniPlayer->refresh();
 			}
 			const auto dur = _audio.durationMs();
 			if (dur > 0 && _seekSlider && !_seekSlider->isSliderDown()) {
@@ -143,23 +169,30 @@ void BeyGramMusicPlayerWidget::setExpanded(bool expanded) {
 	if (_lyricsLabel) {
 		_lyricsLabel->setVisible(_expanded);
 	}
+	if (_miniPlayer) {
+		_miniPlayer->setVisible(!_expanded);
+		_miniPlayer->refresh();
+	}
 	updateGeometry();
 	update();
+}
+
+void BeyGramMusicPlayerWidget::resizeEvent(QResizeEvent *event) {
+	QWidget::resizeEvent(event);
+	if (_glBackdrop) {
+		_glBackdrop->setGeometry(rect());
+	}
 }
 
 void BeyGramMusicPlayerWidget::paintEvent(QPaintEvent *event) {
 	Q_UNUSED(event);
 	QPainter p(this);
-	const auto colors = Ui::BeyGram::TokensFor(
-		Ui::BeyGram::ThemePreset::Warm,
-		Ui::BeyGram::ThemeMode::Dark,
-		true);
+	const auto &colors = _activeColors;
 	const auto design = Ui::BeyGram::ResolveDesignTokens(
 		Ui::BeyGram::CurrentDesignProfile(),
 		colors,
 		true);
 
-	Ui::BeyGram::PaintAmbientBackdrop(p, rect(), colors, _wavePhase * 0.25, true);
 	Ui::BeyGram::PaintGlassSurface(
 		p,
 		rect().adjusted(6, 6, -6, -6),
@@ -213,7 +246,39 @@ void BeyGramMusicPlayerWidget::setupUi() {
 		setExpanded(!_expanded);
 	});
 	header->addWidget(_expandBtn);
+
+	_fullscreenBtn = new QPushButton(tr::lng_beygram_music_fullscreen(tr::now), this);
+	QObject::connect(_fullscreenBtn, &QPushButton::clicked, this, [this] {
+		if (isFullScreen()) {
+			showNormal();
+		} else {
+			showFullScreen();
+		}
+	});
+	header->addWidget(_fullscreenBtn);
 	root->addLayout(header);
+
+	_miniPlayer = new BeyGramMiniPlayer(&_model, this);
+	_miniPlayer->setVisible(false);
+	_miniPlayer->setCallbacks(
+		[this] {
+			if (_model.isPlaying()) {
+				_audio.pause();
+				_model.setPlaying(false);
+			} else {
+				_audio.resume();
+				_model.setPlaying(true);
+			}
+			refreshTrackUi();
+		},
+		[this] {
+			_model.next();
+			playCurrentTrack();
+			refreshTrackUi();
+			refreshLyricsForCurrentTrack();
+		},
+		[this] { setExpanded(true); });
+	root->addWidget(_miniPlayer);
 
 	_lyricsLabel = new QLabel(tr::lng_beygram_music_no_lyrics(tr::now), this);
 	_lyricsLabel->setWordWrap(true);
@@ -230,6 +295,10 @@ void BeyGramMusicPlayerWidget::setupUi() {
 	auto *nextBtn = new QPushButton(u">>"_q, this);
 	_shuffleBtn = new QPushButton(tr::lng_beygram_music_shuffle(tr::now), this);
 	_repeatBtn = new QPushButton(tr::lng_beygram_music_repeat(tr::now), this);
+	_smartPreviewBtn = new QPushButton(tr::lng_beygram_music_smart_preview(tr::now), this);
+	_smartPreviewBtn->setCheckable(true);
+	_smartPreviewBtn->setChecked(_model.smartPreviewEnabled());
+	_profileMusicBtn = new QPushButton(tr::lng_beygram_music_set_profile(tr::now), this);
 	_volumeSlider = new QSlider(Qt::Horizontal, this);
 	_volumeSlider->setRange(0, 100);
 	_volumeSlider->setValue(static_cast<int>(_model.volume() * 100));
@@ -240,9 +309,25 @@ void BeyGramMusicPlayerWidget::setupUi() {
 	controls->addWidget(nextBtn);
 	controls->addWidget(_shuffleBtn);
 	controls->addWidget(_repeatBtn);
+	controls->addWidget(_smartPreviewBtn);
+	controls->addWidget(_profileMusicBtn);
 	controls->addStretch(1);
 	controls->addWidget(_volumeSlider);
 	root->addLayout(controls);
+
+	QObject::connect(_smartPreviewBtn, &QPushButton::toggled, this, [this](bool on) {
+		_model.setSmartPreviewEnabled(on);
+	});
+	QObject::connect(_profileMusicBtn, &QPushButton::clicked, this, [this] {
+		if (const auto *track = _model.currentTrack()) {
+			_model.setProfileMusic({
+				track->id,
+				track->title,
+				track->artist,
+				track->source,
+			});
+		}
+	});
 
 	QObject::connect(prevBtn, &QPushButton::clicked, this, [this] {
 		_model.previous();
@@ -445,9 +530,45 @@ void BeyGramMusicPlayerWidget::refreshTrackUi() {
 		track->title,
 		track->artist,
 		track->album,
+		track->artworkUrl,
 		_model.isPlaying(),
 		track->durationMs,
 		_model.positionMs(),
+	});
+	refreshCoverAccent(track->artworkUrl);
+	if (_miniPlayer) {
+		_miniPlayer->refresh();
+	}
+}
+
+void BeyGramMusicPlayerWidget::refreshCoverAccent(const QString &artworkUrl) {
+	if (artworkUrl.isEmpty() || !artworkUrl.startsWith(u"http"_q)) {
+		return;
+	}
+	auto *reply = _coverNam.get(QNetworkRequest(QUrl(artworkUrl)));
+	QObject::connect(reply, &QNetworkReply::finished, this, [this, reply] {
+		const auto data = reply->readAll();
+		const auto ok = (reply->error() == QNetworkReply::NoError);
+		reply->deleteLater();
+		if (!ok || data.isEmpty()) {
+			return;
+		}
+		QImage img;
+		if (!img.loadFromData(data)) {
+			return;
+		}
+		const auto accent = Ui::BeyGram::ExtractVibrantAccent(img);
+		if (accent.isValid()) {
+			_activeColors = Ui::BeyGram::TokensFor(
+				Ui::BeyGram::ThemePreset::Warm,
+				Ui::BeyGram::ThemeMode::Dark,
+				true,
+				accent);
+			if (_glBackdrop) {
+				_glBackdrop->setColors(_activeColors, true);
+			}
+			update();
+		}
 	});
 }
 

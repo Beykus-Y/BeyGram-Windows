@@ -9814,4 +9814,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 "lng_beygram_menu_music" = "BeyGram Music";
 
+"lng_beygram_music_expand" = "Expand";
+"lng_beygram_music_fullscreen" = "Fullscreen";
+"lng_beygram_music_smart_preview" = "Smart Preview";
+"lng_beygram_music_set_profile" = "Set Profile Music";
+
 // Keys finished

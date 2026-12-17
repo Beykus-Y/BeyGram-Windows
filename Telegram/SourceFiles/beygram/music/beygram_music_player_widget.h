@@ -9,11 +9,14 @@ https://github.com/Beykus-Y/BeyGram-Windows/blob/DEV/LEGAL
 
 #include "beygram/music/beygram_audio_engine.h"
 #include "beygram/music/beygram_lyrics_engine.h"
+#include "beygram/music/beygram_mini_player.h"
 #include "beygram/music/beygram_music_model.h"
 #include "beygram/music/beygram_smtc_bridge.h"
 #include "beygram/music/yandex_music_client.h"
+#include "ui/beygram/beygram_theme.h"
 
 #include <QtCore/QTimer>
+#include <QtNetwork/QNetworkAccessManager>
 #include <QtWidgets/QWidget>
 
 class QLabel;
@@ -22,6 +25,10 @@ class QListWidget;
 class QPushButton;
 class QSlider;
 class QTabWidget;
+
+namespace Ui::BeyGram {
+class BeyGramGlBackdrop;
+} // namespace Ui::BeyGram
 
 namespace BeyGram::Music {
 
@@ -43,11 +50,13 @@ public:
 
 protected:
 	void paintEvent(QPaintEvent *event) override;
+	void resizeEvent(QResizeEvent *event) override;
 
 private:
 	void setupUi();
 	void playCurrentTrack();
 	void refreshTrackUi();
+	void refreshCoverAccent(const QString &artworkUrl);
 	void refreshLyricsForCurrentTrack();
 	void refreshQueueAndHistory();
 	void startYandexDeviceLogin();
@@ -66,6 +75,10 @@ private:
 	bool _expanded = true;
 	double _wavePhase = 0.0;
 	QTimer _animTimer;
+	QNetworkAccessManager _coverNam;
+	Ui::BeyGram::ColorTokens _activeColors;
+	Ui::BeyGram::BeyGramGlBackdrop *_glBackdrop = nullptr;
+	BeyGramMiniPlayer *_miniPlayer = nullptr;
 
 	QLabel *_titleLabel = nullptr;
 	QLabel *_artistLabel = nullptr;
@@ -73,6 +86,9 @@ private:
 	QLabel *_yandexStatusLabel = nullptr;
 	QPushButton *_playPauseBtn = nullptr;
 	QPushButton *_expandBtn = nullptr;
+	QPushButton *_fullscreenBtn = nullptr;
+	QPushButton *_smartPreviewBtn = nullptr;
+	QPushButton *_profileMusicBtn = nullptr;
 	QPushButton *_shuffleBtn = nullptr;
 	QPushButton *_repeatBtn = nullptr;
 	QSlider *_seekSlider = nullptr;

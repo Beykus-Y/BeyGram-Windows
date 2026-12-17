@@ -374,6 +374,8 @@ PRIVATE
     beygram/music/beygram_audio_engine.h
     beygram/music/beygram_lyrics_engine.cpp
     beygram/music/beygram_lyrics_engine.h
+    beygram/music/beygram_mini_player.cpp
+    beygram/music/beygram_mini_player.h
     beygram/music/beygram_music_model.cpp
     beygram/music/beygram_music_model.h
     beygram/music/beygram_music_player_widget.cpp
@@ -2637,6 +2639,8 @@ PRIVATE
     ui/beygram/beygram_appearance.h
     ui/beygram/beygram_design_system.cpp
     ui/beygram/beygram_design_system.h
+    ui/beygram/beygram_gl_backdrop.cpp
+    ui/beygram/beygram_gl_backdrop.h
     ui/beygram/beygram_glass.cpp
     ui/beygram/beygram_glass.h
     ui/beygram/beygram_theme.cpp
