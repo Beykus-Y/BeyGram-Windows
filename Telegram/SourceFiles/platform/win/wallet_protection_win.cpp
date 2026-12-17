@@ -216,6 +216,20 @@ TryRequestCreateOwned(
 	return std::nullopt;
 }
 
+[[nodiscard]] IAsyncOperation<KeyCredentialRetrievalResult> RequestCreate(
+		const winrt::hstring &name,
+		const std::optional<WindowId> &owner) {
+	const auto option = KeyCredentialCreationOption::ReplaceExisting;
+	if (owner) {
+		if (auto owned = TryRequestCreateOwned(name, *owner, option)) {
+			return std::move(*owned);
+		}
+	}
+	auto result = KeyCredentialManager::RequestCreateAsync(name, option);
+	FocusUnownedPrompt();
+	return result;
+}
+
 [[nodiscard]] IAsyncOperation<KeyCredentialOperationResult> RequestSign(
 		const KeyCredential &credential,
 		const IBuffer &data,
