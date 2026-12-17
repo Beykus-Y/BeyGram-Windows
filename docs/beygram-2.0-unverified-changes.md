@@ -5,13 +5,21 @@ All code changes on branch `feature/beygram-2.0-parity` were authored while full
 Once the system is idle, run the following verification steps before merging `feature/beygram-2.0-parity` into `DEV` / `main`:
 
 ## 1. Build Verification (Windows x64)
-1. Configure and compile Debug build:
+> **CMake Probe Result (2026-12-17, inside 10-CPU / 10-GB Job Object):**
+> `cmake -S . -B out_probe -DTDESKTOP_API_TEST=ON` detected MSVC `19.44.35216.0` and Windows SDK `10.0.26100.0`, and exited with `CMAKE_PROBE_EXIT=1` at `cmake/external/qt/package.cmake` because prebuilt Telegram Desktop dependencies (`Libraries\win64\Qt-6.12.1`, FFmpeg, OpenSSL, etc.) are not present on this host.
+> Standalone MSVC C++20 behavioral tests (`tools/beygram/test_beygram_2_0_dsp_and_logic.cpp`) compiled with `/std:c++20 /EHsc /W4 /WX` and passed (`MSVC_TEST_EXIT=0`).
+
+1. Prepare dependencies (once, outside gaming session) or run on the Windows CI runner:
    ```powershell
-   cmake --build out --config Debug --target Telegram
+   .\beygram\build\run-capped-build.ps1 -CommandLine 'cmake --build out --config Debug --target Telegram -- /m:4 /p:CL_MPCount=2'
    ```
    Or using the BeyGram build script:
    ```powershell
    .\beygram\build\build-windows.ps1 -Configuration Release -PortableOnly
+   ```
+   Then package optional runtime components (`mihomo.exe`):
+   ```powershell
+   .\beygram\build\package-runtime-components.ps1 -TargetPortableDir .\dist\BeyGram-win64-portable
    ```
 2. Verify all new translation units compile cleanly with MSVC 14.44 / C++20 and link into `BeyGram.exe`:
    - `core/beygram_config.{h,cpp}`

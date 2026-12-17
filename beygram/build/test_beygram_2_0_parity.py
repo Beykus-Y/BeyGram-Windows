@@ -51,10 +51,6 @@ NEW_SOURCE_FILES = [
     "beygram/camera/bg_camera_dialog.cpp",
     "beygram/camera/bg_camera_manager.h",
     "beygram/camera/bg_camera_manager.cpp",
-    "beygram/speech/bg_speech_dialog.h",
-    "beygram/speech/bg_speech_dialog.cpp",
-    "beygram/speech/bg_speech_engine.h",
-    "beygram/speech/bg_speech_engine.cpp",
     "settings/sections/settings_beygram_appearance.h",
     "settings/sections/settings_beygram_appearance.cpp",
     "settings/sections/settings_beygram_network.h",
@@ -118,6 +114,9 @@ class BeyGram20ParityTest(unittest.TestCase):
             ("core/application.cpp", "BeyGramMusicService::Instance()"),
             ("beygram/camera/bg_camera_manager.cpp", "setDuckingFactor"),
             ("info/profile/info_profile_inner_widget.cpp", "playProfileMusic("),
+            ("settings/sections/settings_beygram_hub.cpp", "Settings::DictationBox"),
+            ("history/view/controls/history_view_compose_controls.cpp", "BgCameraDialog"),
+            ("beygram/music/beygram_music_model.h", "duckOnVoiceOrVideoCapture"),
         ]
         for rel, marker in wiring_checks:
             text = (SOURCE_ROOT / rel).read_text(encoding="utf-8")
