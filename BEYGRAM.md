@@ -201,9 +201,21 @@ licensed the same way.
 
 ## Not part of this stage
 
-BG Mix, BG Beat, BG Rhythm, BG Wave, BG Canvas, BG Lyrics, Yandex Music,
-Liquid Glass, a global interface redesign and a BeyGram updater are not
-implemented here. `BEYGRAM.md` is the place to describe them when they land.
+On `main`, BG Mix, BG Beat, BG Rhythm, BG Wave, BG Canvas, BG Lyrics, Yandex Music,
+Liquid Glass, a global interface redesign and a BeyGram updater were deferred.
+
+### BeyGram Windows 2.0 (`feature/beygram-2.0-parity`)
+
+The `feature/beygram-2.0-parity` branch introduces the foundational architecture
+and modules for Android parity (pending full Windows MSVC compile/runtime
+verification):
+
+* **Parity Matrix & Unverified Checklist:** `docs/beygram-2.0-parity-matrix.md` and `docs/beygram-2.0-unverified-changes.md`
+* **Safe Config Loader:** `core/beygram_config.{h,cpp}` + `.env.example`
+* **Design System v2 & Glass:** `ui/beygram/beygram_design_system.{h,cpp}`, `ui/beygram/beygram_glass.{h,cpp}`, `settings/sections/settings_beygram_appearance.{h,cpp}`
+* **BeyGram Music 2.0 & Yandex Music:** `beygram/music/*` (OAuth Device Flow, DPAPI session storage, BG Kinetic / LRC / LRCLIB lyrics, 10-band EQ, BG Mix, BG Wave, SMTC)
+* **BeyGram Network (Mihomo):** `beygram/network/*` + `docs/beygram-2.0-network-adr.md` + `settings/sections/settings_beygram_network.{h,cpp}`
+* **Stealth 2.0, Trigger Words, Diagnostics & Hub:** `beygram/features/*`, `settings/sections/settings_beygram_hub.{h,cpp}`
 ## Known gaps
 
 * Cloud language packs still carry official "Telegram Desktop" self-references
