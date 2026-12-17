@@ -23,6 +23,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "intro/intro_qr.h"
 #include "intro/intro_signup.h"
 #include "intro/intro_start.h"
+#include "ui/beygram/beygram_design_system.h"
+#include "ui/beygram/beygram_glass.h"
 #include "lang/lang_cloud_manager.h"
 #include "lang/lang_instance.h"
 #include "lang/lang_keys.h"
@@ -805,7 +807,20 @@ void Widget::paintEvent(QPaintEvent *e) {
 		_showAnimation->paintContents(p);
 		return;
 	}
-	p.fillRect(e->rect(), st::windowBg);
+	const auto &dp = Ui::BeyGram::CurrentDesignProfile();
+	if (dp.style == Ui::BeyGram::DesignStyle::LiquidGlass
+		|| dp.style == Ui::BeyGram::DesignStyle::Material3
+		|| dp.style == Ui::BeyGram::DesignStyle::Signature) {
+		const auto dark = (st::windowBg->c.lightness() < 128);
+		auto colors = Ui::BeyGram::TokensFor(
+			Ui::BeyGram::ThemePreset::Warm,
+			dark ? Ui::BeyGram::ThemeMode::Dark : Ui::BeyGram::ThemeMode::Light,
+			dark);
+		colors.bg = st::windowBg->c;
+		Ui::BeyGram::PaintAmbientBackdrop(p, e->rect(), colors, 0.4, dark);
+	} else {
+		p.fillRect(e->rect(), st::windowBg);
+	}
 }
 
 void Widget::resizeEvent(QResizeEvent *e) {

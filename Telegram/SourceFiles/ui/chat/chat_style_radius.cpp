@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/chat/chat_style_radius.h"
 
 #include "base/options.h"
+#include "ui/beygram/beygram_design_system.h"
 #include "ui/chat/message_bubble.h"
 
 #include "styles/style_chat.h"
@@ -27,10 +28,34 @@ base::options::toggle UseSmallMsgBubbleRadius({
 const char kOptionUseSmallMsgBubbleRadius[] = "use-small-msg-bubble-radius";
 
 int BubbleRadiusSmall() {
+	const auto &dp = BeyGram::CurrentDesignProfile();
+	if (dp.style != BeyGram::DesignStyle::Default
+		|| dp.bubbleShape != BeyGram::BubbleShape::Rounded) {
+		const auto tokens = BeyGram::ResolveDesignTokens(
+			dp,
+			BeyGram::TokensFor(
+				BeyGram::ThemePreset::Warm,
+				BeyGram::ThemeMode::Light,
+				false),
+			false);
+		return std::max(4, tokens.bubbleRadius / 3);
+	}
 	return st::bubbleRadiusSmall;
 }
 
 int BubbleRadiusLarge() {
+	const auto &dp = BeyGram::CurrentDesignProfile();
+	if (dp.style != BeyGram::DesignStyle::Default
+		|| dp.bubbleShape != BeyGram::BubbleShape::Rounded) {
+		const auto tokens = BeyGram::ResolveDesignTokens(
+			dp,
+			BeyGram::TokensFor(
+				BeyGram::ThemePreset::Warm,
+				BeyGram::ThemeMode::Light,
+				false),
+			false);
+		return tokens.bubbleRadius;
+	}
 	static const auto result = [] {
 		if (UseSmallMsgBubbleRadius.value()) {
 			return st::bubbleRadiusSmall;

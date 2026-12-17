@@ -13,6 +13,7 @@ https://github.com/Beykus-Y/BeyGram-Windows/blob/DEV/LEGAL
 #include "settings/settings_builder.h"
 #include "settings/settings_common.h"
 #include "settings/settings_common_session.h"
+#include "ui/beygram/beygram_chat_appearance.h"
 #include "ui/beygram/beygram_design_system.h"
 #include "ui/beygram/beygram_glass.h"
 #include "ui/widgets/buttons.h"
@@ -105,6 +106,11 @@ void BeyGramAppearance::setupContent(
 
 	const auto state = std::make_shared<DesignProfile>(loaded);
 
+	const auto preview = content->add(
+		object_ptr<BeyGramChatPreviewWidget>(content),
+		st::settingsSendTypePadding);
+	preview->setProfile(*state);
+
 	Ui::AddSubsectionTitle(content, tr::lng_beygram_design_style());
 	const auto styleGroup = std::make_shared<Ui::RadioenumGroup<DesignStyle>>(
 		state->style);
@@ -126,6 +132,7 @@ void BeyGramAppearance::setupContent(
 
 	styleGroup->setChangedCallback([=](DesignStyle value) {
 		state->style = value;
+		preview->setProfile(*state);
 		SaveDesignProfile(*state);
 		const auto win = controller->window().widget();
 		const auto dark = (st::windowBg->c.lightness() < 128);
@@ -154,6 +161,7 @@ void BeyGramAppearance::setupContent(
 	addGlass(GlassQuality::Lite, tr::lng_beygram_design_glass_lite(tr::now));
 	glassGroup->setChangedCallback([=](GlassQuality value) {
 		state->glassQuality = value;
+		preview->setProfile(*state);
 		SaveDesignProfile(*state);
 	});
 
@@ -178,6 +186,7 @@ void BeyGramAppearance::setupContent(
 	addDensity(DensityMode::Spacious, tr::lng_beygram_design_density_spacious(tr::now));
 	densityGroup->setChangedCallback([=](DensityMode value) {
 		state->density = value;
+		preview->setProfile(*state);
 		SaveDesignProfile(*state);
 	});
 
@@ -202,6 +211,7 @@ void BeyGramAppearance::setupContent(
 	addMotion(MotionPreset::Instant, tr::lng_beygram_design_motion_instant(tr::now));
 	motionGroup->setChangedCallback([=](MotionPreset value) {
 		state->motion = value;
+		preview->setProfile(*state);
 		SaveDesignProfile(*state);
 	});
 

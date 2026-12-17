@@ -2637,6 +2637,8 @@ PRIVATE
     ui/beygram/beygram_ambient_shader.h
     ui/beygram/beygram_appearance.cpp
     ui/beygram/beygram_appearance.h
+    ui/beygram/beygram_chat_appearance.cpp
+    ui/beygram/beygram_chat_appearance.h
     ui/beygram/beygram_design_system.cpp
     ui/beygram/beygram_design_system.h
     ui/beygram/beygram_gl_backdrop.cpp
